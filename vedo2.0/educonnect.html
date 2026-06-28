@@ -1,0 +1,2567 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Vedo — Virtual Education Desk Operator. Digital classes, AI doubts, fee tracking, and more.">
+  <title>Vedo — Virtual Education Desk Operator</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- React 18 CDN -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+
+  <!-- Babel Standalone for JSX -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- Google Fonts: Inter -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: 'Inter', sans-serif; margin: 0; background: #0f172a; }
+
+    @keyframes slideIn { from { transform: translateY(12px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    @keyframes fadeIn  { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes pulse2  { 0%,100% { opacity:1; } 50% { opacity:.5; } }
+    @keyframes spin    { to { transform: rotate(360deg); } }
+    @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+    @keyframes bounce2 { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+
+    .animate-slide-in  { animation: slideIn 0.3s ease-out forwards; }
+    .animate-fade-in   { animation: fadeIn 0.25s ease-out forwards; }
+    .animate-spin-slow { animation: spin 1s linear infinite; }
+    .animate-bounce2   { animation: bounce2 1s ease-in-out infinite; }
+    .animate-pulse2    { animation: pulse2 1.5s ease-in-out infinite; }
+
+    ::-webkit-scrollbar       { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+
+    .glass {
+      background: rgba(255,255,255,0.08);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255,255,255,0.15);
+    }
+    .gradient-text {
+      background: linear-gradient(135deg, #6366f1, #8b5cf6, #06b6d4);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .card-hover {
+      transition: all 0.2s ease;
+    }
+    .card-hover:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 25px -5px rgba(99,102,241,0.2);
+    }
+    .tab-active-indicator {
+      position: relative;
+    }
+    .tab-active-indicator::after {
+      content: '';
+      position: absolute;
+      bottom: -2px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 20px;
+      height: 2px;
+      background: #6366f1;
+      border-radius: 2px;
+    }
+    input:focus, textarea:focus, select:focus {
+      outline: none;
+      border-color: #6366f1 !important;
+      box-shadow: 0 0 0 3px rgba(99,102,241,0.15);
+    }
+    .phone-frame {
+      background: linear-gradient(145deg, #1e293b, #0f172a);
+      box-shadow: 0 0 0 2px #334155, 0 25px 60px -15px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.1);
+    }
+    .status-paid    { color: #10b981; }
+    .status-partial { color: #f59e0b; }
+    .status-overdue { color: #ef4444; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, createContext, useContext, useRef, useCallback, useMemo } = React;
+
+    // =====================================================
+    // FIREBASE-READY SERVICE LAYER
+    // Swap these functions with Firebase SDK calls to connect backend.
+    // Each function maps to a Firestore collection.
+    // =====================================================
+    const StorageKeys = {
+      USER:            'vedo_user',
+      INSTITUTES:      'vedo_institutes',
+      CLASSES:         'edu_classes',
+      TEACHERS:        'edu_teachers',
+      TEACHER_COURSES: 'edu_teacher_courses',
+      ENROLL_REQUESTS: 'edu_enroll_requests',
+      FEE_RECORDS:     'edu_fee_records',
+      SCHEDULE_ITEMS:  'edu_schedule_items',
+      LECTURES:        'edu_lectures',
+      NOTES:           'edu_notes',
+    };
+
+    // localStorage service (replace with Firebase SDK for Android/backend)
+    const db = {
+      get: (key, fallback) => {
+        try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; }
+      },
+      set: (key, value) => {
+        try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+      },
+    };
+
+    // =====================================================
+    // INITIAL MOCK DATA (Pre-populated for demo)
+    // =====================================================
+    const INITIAL_INSTITUTES = [
+      {
+        id: 'INST-001', name: 'Vedo Super Academy', city: 'Pune',
+        location: 'Shivajinagar, Pune', rating: 4.8, contact: '9876543210',
+        yearEstablished: 2012, description: 'Pune chi best coaching academy for boards & competitive exams.',
+        teachers: ['TCH-001','TCH-002','TCH-003'],
+      },
+      {
+        id: 'INST-002', name: 'Bright Future Classes', city: 'Mumbai',
+        location: 'Dadar West, Mumbai', rating: 4.6, contact: '9823456789',
+        yearEstablished: 2016, description: 'JEE/NEET specialist coaching in Mumbai.',
+        teachers: ['TCH-002'],
+      },
+    ];
+
+    const INITIAL_CLASSES = [
+      { id: 'CLS-001', instituteId: 'INST-001', name: 'Class 10 Semi-English', medium: 'Semi-English', fee: 1800, frequency: 'Monthly', subjects: ['Math','Science','English','History'], teachers: ['TCH-001','TCH-002'] },
+      { id: 'CLS-002', instituteId: 'INST-001', name: 'Class 12 Science',       medium: 'English',      fee: 3500, frequency: 'Monthly', subjects: ['Physics','Chemistry','Math','Biology'], teachers: ['TCH-002','TCH-003'] },
+      { id: 'CLS-003', instituteId: 'INST-001', name: 'Class 11 Commerce',      medium: 'English',      fee: 2500, frequency: 'Monthly', subjects: ['Accounts','Economics','Business Studies'], teachers: ['TCH-001'] },
+      { id: 'CLS-004', instituteId: 'INST-002', name: 'JEE Advanced Batch',     medium: 'English',      fee: 5000, frequency: 'Monthly', subjects: ['Physics','Chemistry','Math'], teachers: ['TCH-002'] },
+    ];
+
+    const INITIAL_STUDENTS = [
+      { id: 'STU-001', name: 'Rahul Patil',      batch: 'Class 10 Semi-English', attendance: 87, rank: 4,  doubtsSolved: 23, totalTests: 12, parentId: 'PAR-001', instituteId: 'INST-001', classId: 'CLS-001' },
+      { id: 'STU-002', name: 'Priya Sharma',      batch: 'Class 12 Science',      attendance: 92, rank: 2,  doubtsSolved: 14, totalTests: 12, parentId: 'PAR-002', instituteId: 'INST-001', classId: 'CLS-002' },
+      { id: 'STU-003', name: 'Arjun Deshmukh',    batch: 'Class 10 Semi-English', attendance: 78, rank: 12, doubtsSolved: 8,  totalTests: 10, parentId: 'PAR-003', instituteId: 'INST-001', classId: 'CLS-001' },
+      { id: 'STU-004', name: 'Sneha Kulkarni',    batch: 'Class 12 Science',      attendance: 95, rank: 1,  doubtsSolved: 42, totalTests: 15, parentId: 'PAR-004', instituteId: 'INST-001', classId: 'CLS-002' },
+      { id: 'STU-005', name: 'Amit Joshi',         batch: 'Class 11 Commerce',     attendance: 85, rank: 8,  doubtsSolved: 11, totalTests: 10, parentId: 'PAR-005', instituteId: 'INST-001', classId: 'CLS-003' },
+    ];
+
+    const INITIAL_TEACHERS = [
+      { id: 'TCH-001', name: 'Priya Kulkarni Maam', subject: 'Mathematics', qualification: 'M.Sc. IIT Bombay', exp: '8+ Yrs', rating: 4.9, charges: '₹600/hr', city: 'Pune', isIndependent: false, instituteId: 'INST-001', bio: 'Board exam specialist with 8 years of experience. 95%+ results every year.' },
+      { id: 'TCH-002', name: 'R. K. Patil Sir',      subject: 'Physics',      qualification: 'B.Tech NIT Nagpur', exp: '12+ Yrs', rating: 4.8, charges: '₹750/hr', city: 'Mumbai', isIndependent: false, instituteId: 'INST-001', bio: 'Physics champion. JEE Advanced paper analyst.' },
+      { id: 'TCH-003', name: 'Dr. Anita Roy',        subject: 'Chemistry',    qualification: 'Ph.D. IISc Bangalore', exp: '10+ Yrs', rating: 4.7, charges: '₹800/hr', city: 'Pune', isIndependent: false, instituteId: 'INST-001', bio: 'Organic Chemistry expert. NEET rank improvement specialist.' },
+      { id: 'TCH-004', name: 'Sanjay Deshpande',    subject: 'Biology',      qualification: 'M.Sc. Pune University', exp: '15+ Yrs', rating: 4.9, charges: '₹700/hr', city: 'Nashik', isIndependent: true, instituteId: null, bio: 'Independent tutor. NEET Biology specialist with 15 years experience.' },
+    ];
+
+    const INITIAL_TEACHER_COURSES = [
+      { id: 'CRS-001', teacherId: 'TCH-001', title: 'Integration Masterclass',    subject: 'Mathematics', description: 'Complete integration from basics to JEE level.', price: 99,  duration: '6 Hours', targetClass: 'Class 11-12', rating: 4.9, buyers: 342 },
+      { id: 'CRS-002', teacherId: 'TCH-003', title: 'Organic Chemistry Basics',   subject: 'Chemistry',   description: 'NCERT-based organic chemistry for board + NEET.', price: 79, duration: '5 Hours', targetClass: 'Class 11-12', rating: 4.7, buyers: 412 },
+      { id: 'CRS-003', teacherId: 'TCH-004', title: 'Genetics & Evolution NEET',  subject: 'Biology',     description: 'Complete genetics chapter for NEET aspirants.',  price: 129, duration: '7 Hours', targetClass: 'Class 12',    rating: 4.9, buyers: 156 },
+    ];
+
+    const INITIAL_ENROLL_REQUESTS = [
+      { id: 'REQ-001', type: 'student', studentId: 'STU-NEW-01', studentName: 'Kavya Joshi',    classId: 'CLS-002', className: 'Class 12 Science',       instituteId: 'INST-001', status: 'pending', timestamp: '2026-06-27T10:30:00Z' },
+      { id: 'REQ-002', type: 'teacher', teacherId: 'TCH-004',    teacherName: 'Sanjay Deshpande', subject: 'Biology', classId: 'CLS-002', instituteId: 'INST-001', status: 'pending', timestamp: '2026-06-26T14:00:00Z' },
+    ];
+
+    const INITIAL_FEE_RECORDS = [
+      { id: 'FEE-001', studentId: 'STU-001', studentName: 'Rahul Patil',    className: 'Class 10 Semi-English', totalDue: 18000, amountPaid: 14400, status: 'partial',  lastPayment: '2026-05-10', dueDate: '2026-07-01' },
+      { id: 'FEE-002', studentId: 'STU-002', studentName: 'Priya Sharma',   className: 'Class 12 Science',       totalDue: 42000, amountPaid: 42000, status: 'paid',     lastPayment: '2026-06-01', dueDate: '2026-07-01' },
+      { id: 'FEE-003', studentId: 'STU-003', studentName: 'Arjun Deshmukh', className: 'Class 10 Semi-English', totalDue: 18000, amountPaid: 0,     status: 'overdue',  lastPayment: null,         dueDate: '2026-05-01' },
+      { id: 'FEE-004', studentId: 'STU-004', studentName: 'Sneha Kulkarni', className: 'Class 12 Science',       totalDue: 42000, amountPaid: 42000, status: 'paid',     lastPayment: '2026-06-05', dueDate: '2026-07-01' },
+      { id: 'FEE-005', studentId: 'STU-005', studentName: 'Amit Joshi',     className: 'Class 11 Commerce',      totalDue: 30000, amountPaid: 15000, status: 'partial',  lastPayment: '2026-04-15', dueDate: '2026-06-01' },
+    ];
+
+    const INITIAL_SCHEDULE_ITEMS = [
+      { day: 'Mon', slots: [{ time:'04:00 PM', subject:'Mathematics', teacher:'Priya Maam',  batch:'Class 10', duration:'1.5h', color:'bg-indigo-500' }, { time:'06:00 PM', subject:'Chemistry', teacher:'Dr. Anita Roy', batch:'Class 12', duration:'1.5h', color:'bg-purple-500' }] },
+      { day: 'Tue', slots: [{ time:'03:30 PM', subject:'Science',     teacher:'R.K. Patil',  batch:'Class 10', duration:'2h',   color:'bg-blue-500' },   { time:'05:30 PM', subject:'Physics',    teacher:'R.K. Patil',    batch:'Class 12', duration:'2h',   color:'bg-blue-500' }] },
+      { day: 'Wed', slots: [{ time:'04:00 PM', subject:'Mathematics', teacher:'Priya Maam',  batch:'Class 11', duration:'1.5h', color:'bg-indigo-500' }, { time:'06:00 PM', subject:'Biology',    teacher:'Sanjay Sir',    batch:'Class 12', duration:'1.5h', color:'bg-emerald-500' }] },
+      { day: 'Thu', slots: [{ time:'03:30 PM', subject:'Science',     teacher:'R.K. Patil',  batch:'Class 10', duration:'2h',   color:'bg-blue-500' },   { time:'05:30 PM', subject:'Chemistry', teacher:'Dr. Anita Roy', batch:'Class 12', duration:'1.5h', color:'bg-purple-500' }] },
+      { day: 'Fri', slots: [{ time:'04:00 PM', subject:'Physics',     teacher:'R.K. Patil',  batch:'Class 12', duration:'2h',   color:'bg-blue-500' },   { time:'06:00 PM', subject:'Mathematics',teacher:'Priya Maam',   batch:'Class 11', duration:'1.5h', color:'bg-indigo-500' }] },
+      { day: 'Sat', slots: [{ time:'02:00 PM', subject:'English',     teacher:'Mrs. Sen',    batch:'Class 10', duration:'1h',   color:'bg-amber-500' },  { time:'04:00 PM', subject:'Mathematics',teacher:'Priya Maam',   batch:'Class 10', duration:'1.5h', color:'bg-indigo-500' }] },
+    ];
+
+    const INITIAL_LECTURES = [
+      { id: 'LEC-01', subject: 'Mathematics', title: 'Quadratic Equations — Session 3', teacher: 'Priya Maam',  teacherId: 'TCH-001', duration: '1h 30m', date: 'Today, 4:00 PM',   isLive: true,  classId: 'CLS-001', views: 34 },
+      { id: 'LEC-02', subject: 'Mathematics', title: 'Complex Numbers Introduction',    teacher: 'Priya Maam',  teacherId: 'TCH-001', duration: '1h 15m', date: 'Yesterday',        isLive: false, classId: 'CLS-001', views: 89 },
+      { id: 'LEC-03', subject: 'Physics',     title: 'Optics — Reflection & Refraction',teacher: 'R.K. Patil', teacherId: 'TCH-002', duration: '2h 00m', date: '2 days ago',       isLive: false, classId: 'CLS-002', views: 112 },
+      { id: 'LEC-04', subject: 'English',     title: 'Tenses and Grammar Rules',        teacher: 'Mrs. Sen',   teacherId: null,      duration: '1h 00m', date: '3 days ago',       isLive: false, classId: 'CLS-001', views: 56 },
+      { id: 'LEC-05', subject: 'Chemistry',   title: 'Carbon and its Compounds',        teacher: 'Dr. Anita',  teacherId: 'TCH-003', duration: '1h 45m', date: '4 days ago',       isLive: false, classId: 'CLS-002', views: 78 },
+    ];
+
+    const INITIAL_NOTES = [
+      { id: 'NOT-01', subject: 'Mathematics', title: 'Quadratic Formula Shortcuts',   teacher: 'Priya Maam', teacherId: 'TCH-001', date: '24 Jun 2026', fileType: 'PDF', size: '2.4 MB', classId: 'CLS-001' },
+      { id: 'NOT-02', subject: 'Physics',     title: 'Ray Diagrams Cheat Sheet',      teacher: 'R.K. Patil', teacherId: 'TCH-002', date: '21 Jun 2026', fileType: 'PDF', size: '4.1 MB', classId: 'CLS-002' },
+      { id: 'NOT-03', subject: 'Chemistry',   title: 'Periodic Table Trends',         teacher: 'Dr. Anita',  teacherId: 'TCH-003', date: '18 Jun 2026', fileType: 'PDF', size: '1.8 MB', classId: 'CLS-002' },
+      { id: 'NOT-04', subject: 'English',     title: 'Active & Passive Voice Notes',  teacher: 'Mrs. Sen',   teacherId: null,      date: '15 Jun 2026', fileType: 'PDF', size: '1.2 MB', classId: 'CLS-001' },
+    ];
+
+    const MARKET_CHAPTERS = [
+      { id: 'CHP-01', title: 'Integration Masterclass',          subject: 'Mathematics', price: 99,  rating: 4.9, buyers: 342, duration: '6 Hours', teacher: 'Priya Maam' },
+      { id: 'CHP-02', title: 'Rotational Dynamics Simplified',   subject: 'Physics',     price: 149, rating: 4.8, buyers: 219, duration: '8 Hours', teacher: 'R. K. Patil Sir' },
+      { id: 'CHP-03', title: 'Organic Chemistry Basics',         subject: 'Chemistry',   price: 79,  rating: 4.7, buyers: 412, duration: '5 Hours', teacher: 'Dr. Anita Roy' },
+      { id: 'CHP-04', title: 'Genetics & Evolution Essentials',  subject: 'Biology',     price: 129, rating: 4.9, buyers: 156, duration: '7 Hours', teacher: 'Sanjay Deshpande' },
+    ];
+
+    // =====================================================
+    // CONTEXTS
+    // =====================================================
+    const AuthContext    = createContext(null);
+    const NavContext     = createContext(null);
+    const ToastContext   = createContext(null);
+    const AppDataContext = createContext(null);
+
+    // =====================================================
+    // APP DATA PROVIDER (localStorage → Firebase-ready)
+    // =====================================================
+    function AppDataProvider({ children }) {
+      const [institutes,      setInstitutes]      = useState(() => db.get(StorageKeys.INSTITUTES,      INITIAL_INSTITUTES));
+      const [classes,         setClasses]         = useState(() => db.get(StorageKeys.CLASSES,         INITIAL_CLASSES));
+      const [teachers,        setTeachers]        = useState(() => db.get(StorageKeys.TEACHERS,        INITIAL_TEACHERS));
+      const [teacherCourses,  setTeacherCourses]  = useState(() => db.get(StorageKeys.TEACHER_COURSES, INITIAL_TEACHER_COURSES));
+      const [enrollRequests,  setEnrollRequests]  = useState(() => db.get(StorageKeys.ENROLL_REQUESTS, INITIAL_ENROLL_REQUESTS));
+      const [feeRecords,      setFeeRecords]      = useState(() => db.get(StorageKeys.FEE_RECORDS,     INITIAL_FEE_RECORDS));
+      const [scheduleItems,   setScheduleItems]   = useState(() => db.get(StorageKeys.SCHEDULE_ITEMS,  INITIAL_SCHEDULE_ITEMS));
+      const [lectures,        setLectures]        = useState(() => db.get(StorageKeys.LECTURES,        INITIAL_LECTURES));
+      const [notes,           setNotes]           = useState(() => db.get(StorageKeys.NOTES,           INITIAL_NOTES));
+
+      useEffect(() => { db.set(StorageKeys.INSTITUTES,      institutes); },     [institutes]);
+      useEffect(() => { db.set(StorageKeys.CLASSES,         classes); },        [classes]);
+      useEffect(() => { db.set(StorageKeys.TEACHERS,        teachers); },       [teachers]);
+      useEffect(() => { db.set(StorageKeys.TEACHER_COURSES, teacherCourses); }, [teacherCourses]);
+      useEffect(() => { db.set(StorageKeys.ENROLL_REQUESTS, enrollRequests); }, [enrollRequests]);
+      useEffect(() => { db.set(StorageKeys.FEE_RECORDS,     feeRecords); },     [feeRecords]);
+      useEffect(() => { db.set(StorageKeys.SCHEDULE_ITEMS,  scheduleItems); },  [scheduleItems]);
+      useEffect(() => { db.set(StorageKeys.LECTURES,        lectures); },       [lectures]);
+      useEffect(() => { db.set(StorageKeys.NOTES,           notes); },          [notes]);
+
+      return (
+        <AppDataContext.Provider value={{
+          institutes, setInstitutes,
+          classes, setClasses,
+          teachers, setTeachers,
+          teacherCourses, setTeacherCourses,
+          enrollRequests, setEnrollRequests,
+          feeRecords, setFeeRecords,
+          scheduleItems, setScheduleItems,
+          lectures, setLectures,
+          notes, setNotes,
+        }}>
+          {children}
+        </AppDataContext.Provider>
+      );
+    }
+
+    // =====================================================
+    // ROOT APP
+    // =====================================================
+    function App() {
+      const [user, setUser] = useState(() => {
+        const saved = db.get(StorageKeys.USER, null);
+        return saved;
+      });
+      const [currentPath, setCurrentPath] = useState(() =>
+        window.location.hash ? window.location.hash.replace('#', '') : '/discover'
+      );
+      const [toasts, setToasts] = useState([]);
+      const [deviceMode, setDeviceMode] = useState('responsive');
+
+      useEffect(() => {
+        const handler = () => {
+          const p = window.location.hash ? window.location.hash.replace('#', '') : '/discover';
+          setCurrentPath(p);
+        };
+        window.addEventListener('hashchange', handler);
+        return () => window.removeEventListener('hashchange', handler);
+      }, []);
+
+      const navigateTo = useCallback((path) => {
+        window.location.hash = path;
+        setCurrentPath(path);
+      }, []);
+
+      const login = useCallback((role, id) => {
+        const profileMap = {
+          student:    { id, role, name: 'Rahul Patil',         batch: 'Class 10 Semi-English', parentId: 'PAR-001', instituteId: 'INST-001', classId: 'CLS-001' },
+          teacher:    { id, role, name: 'Priya Kulkarni Maam', subject: 'Mathematics',         teacherRef: 'TCH-001' },
+          owner:      { id, role, name: 'Vedo Academy Admin',  instituteId: 'INST-001' },
+          parent:     { id, role, name: 'Mr. Deepak Patil',    childName: 'Rahul Patil',       childId: 'STU-001' },
+        };
+        const userData = profileMap[role];
+        if (userData) {
+          setUser(userData);
+          db.set(StorageKeys.USER, userData);
+          const paths = { student: '/student/dashboard', teacher: '/teacher/dashboard', owner: '/owner/dashboard', parent: '/parent/dashboard' };
+          navigateTo(paths[role]);
+        }
+      }, [navigateTo]);
+
+      const logout = useCallback(() => {
+        setUser(null);
+        db.set(StorageKeys.USER, null);
+        navigateTo('/discover');
+      }, [navigateTo]);
+
+      const addToast = useCallback((message, type = 'success') => {
+        const id = Date.now() + Math.random();
+        setToasts(prev => [...prev, { id, message, type }]);
+        setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3500);
+      }, []);
+
+      return (
+        <AppDataProvider>
+          <AuthContext.Provider value={{ user, login, logout }}>
+            <NavContext.Provider value={{ currentPath, navigateTo }}>
+              <ToastContext.Provider value={{ addToast }}>
+                <div className="min-h-screen flex flex-col" style={{background:'#0f172a'}}>
+
+                  {/* Top device bar */}
+                  <div className="shrink-0 bg-slate-950 text-white px-4 py-1.5 flex justify-between items-center text-[10px] border-b border-slate-800">
+                    <span className="flex items-center gap-1.5 font-semibold text-indigo-400">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse2"></span>
+                      Vedo — Virtual Education Desk Operator — GitHub Pages Ready
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => setDeviceMode('responsive')}
+                        className={`px-2 py-0.5 rounded text-[10px] transition-all ${deviceMode === 'responsive' ? 'bg-indigo-600 text-white font-bold' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}
+                      >💻 Desktop</button>
+                      <button
+                        onClick={() => setDeviceMode('mobile-emulator')}
+                        className={`px-2 py-0.5 rounded text-[10px] transition-all ${deviceMode === 'mobile-emulator' ? 'bg-indigo-600 text-white font-bold' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}
+                      >📱 Mobile</button>
+                    </div>
+                  </div>
+
+                  {/* Main canvas */}
+                  <div className="flex-1 flex justify-center items-start">
+                    {deviceMode === 'mobile-emulator' ? (
+                      <div className="my-4 relative" style={{width:'390px'}}>
+                        <div className="phone-frame rounded-[44px] border-[10px] border-slate-800 overflow-hidden" style={{height:'820px', display:'flex', flexDirection:'column'}}>
+                          {/* Status bar */}
+                          <div className="bg-slate-950 text-white flex justify-between items-center px-5 py-1 text-[10px] shrink-0">
+                            <span className="font-semibold">11:30</span>
+                            <div className="w-16 h-3.5 bg-slate-900 rounded-full"></div>
+                            <span>5G 🔋</span>
+                          </div>
+                          <div className="flex-1 overflow-hidden flex flex-col bg-slate-50">
+                            <Router />
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="w-full flex flex-col min-h-screen bg-slate-50">
+                        <Router />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Toast stack */}
+                  <div className="fixed top-10 right-4 z-[100] flex flex-col gap-2 max-w-xs pointer-events-none">
+                    {toasts.map(t => (
+                      <div key={t.id} className={`pointer-events-auto p-3 rounded-xl shadow-xl border text-xs font-semibold animate-slide-in flex items-center gap-2 ${
+                        t.type === 'success' ? 'bg-emerald-900 border-emerald-700 text-emerald-100' :
+                        t.type === 'error'   ? 'bg-rose-900 border-rose-700 text-rose-100' :
+                        'bg-indigo-900 border-indigo-700 text-indigo-100'
+                      }`}>
+                        <span>{t.type==='success'?'✅':t.type==='error'?'❌':'ℹ️'}</span>
+                        <span>{t.message}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Chatbot — only on public pages */}
+                  {(currentPath === '/' || currentPath === '/discover' || currentPath === '/marketplace') && <AdmissionChatbot />}
+                </div>
+              </ToastContext.Provider>
+            </NavContext.Provider>
+          </AuthContext.Provider>
+        </AppDataProvider>
+      );
+    }
+
+    // =====================================================
+    // ROUTER
+    // =====================================================
+    function Router() {
+      const { currentPath } = useContext(NavContext);
+      const { user } = useContext(AuthContext);
+
+      // Auth guards
+      const guard = (role, component) => {
+        if (!user || user.role !== role) return <LoginPage forceRole={role} />;
+        return component;
+      };
+
+      if (currentPath.startsWith('/student'))  return guard('student',  <StudentDashboard initialTab={currentPath.split('/')[2] || 'home'} />);
+      if (currentPath.startsWith('/teacher'))  return guard('teacher',  <TeacherDashboard initialTab={currentPath.split('/')[2] || 'home'} />);
+      if (currentPath.startsWith('/owner'))    return guard('owner',    <OwnerDashboard   initialTab={currentPath.split('/')[2] || 'home'} />);
+      if (currentPath.startsWith('/parent'))   return guard('parent',   <ParentDashboard  initialTab={currentPath.split('/')[2] || 'home'} />);
+      if (currentPath.startsWith('/marketplace')) return <MarketplaceLayout />;
+      if (currentPath === '/login') return <LoginPage />;
+      return <DiscoverScreen />;
+    }
+
+    // =====================================================
+    // SHARED: HEADER
+    // =====================================================
+    function Header({ title, subtitle }) {
+      const { logout, user } = useContext(AuthContext);
+      const { navigateTo } = useContext(NavContext);
+      const [showNotifs, setShowNotifs] = useState(false);
+
+      const notifs = [
+        { id:1, text: 'नवीन Physics Notes अपलोड केले!', time: 'आताच', icon: '📚' },
+        { id:2, text: 'Weekly Test निकाल घोषित!',       time: '२ तास आधी', icon: '📊' },
+        { id:3, text: 'फी भरण्याची तारीख जवळ आली.',    time: '१ दिवस आधी', icon: '💰' },
+        { id:4, text: 'Rahul ची attendance 87% आहे.',  time: 'आज', icon: '📅' },
+      ];
+
+      return (
+        <header className="sticky top-0 z-30 bg-slate-900 text-white px-4 py-3 shadow-xl flex justify-between items-center shrink-0 border-b border-slate-800">
+          <div>
+            <h1 className="text-sm font-black tracking-tight">
+              <span className="gradient-text">Vedo</span>
+            </h1>
+            {title ? <p className="text-[10px] text-slate-400 font-medium">{title}</p> : <p className="text-[10px] text-slate-400 font-medium">Virtual Education Desk Operator</p>}
+          </div>
+
+          <div className="flex items-center gap-2 relative">
+            {/* Notification bell */}
+            <button onClick={() => setShowNotifs(!showNotifs)} className="relative p-2 hover:bg-slate-800 rounded-xl transition-all">
+              <span className="text-sm">🔔</span>
+              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 bg-rose-500 rounded-full animate-pulse2"></span>
+            </button>
+
+            {showNotifs && (
+              <div className="absolute right-0 top-12 w-72 bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl z-50 overflow-hidden animate-slide-in">
+                <div className="px-4 py-2.5 border-b border-slate-800 flex justify-between items-center">
+                  <span className="text-xs font-bold text-white">सूचना</span>
+                  <button onClick={() => setShowNotifs(false)} className="text-[10px] text-indigo-400 hover:underline">बंद करा</button>
+                </div>
+                {notifs.map(n => (
+                  <div key={n.id} className="px-4 py-2.5 hover:bg-slate-800 transition-colors border-b border-slate-800/50 flex items-start gap-2">
+                    <span className="text-base">{n.icon}</span>
+                    <div>
+                      <p className="text-[11px] text-slate-200 leading-snug">{n.text}</p>
+                      <span className="text-[9px] text-slate-500 mt-0.5 block">{n.time}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {user ? (
+              <button
+                onClick={logout}
+                className="bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl w-8 h-8 flex items-center justify-center text-[10px] font-black transition-all border border-indigo-500"
+                title={`Logout (${user.name})`}
+              >
+                {user.name.split(' ').map(n => n[0]).join('').slice(0,2)}
+              </button>
+            ) : (
+              <button
+                onClick={() => navigateTo('/login')}
+                className="bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-bold px-3 py-1.5 rounded-xl transition-all"
+              >Login</button>
+            )}
+          </div>
+        </header>
+      );
+    }
+
+    // =====================================================
+    // SHARED: BOTTOM NAVIGATION
+    // =====================================================
+    function BottomNav({ activeTab, tabs, onTabChange }) {
+      return (
+        <nav className="sticky bottom-0 z-30 bg-slate-900 border-t border-slate-800 flex justify-around items-center py-1.5 shrink-0">
+          {tabs.map(tab => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => onTabChange(tab.id)}
+                className={`flex flex-col items-center gap-0.5 flex-1 py-1 transition-all relative ${active ? 'text-indigo-400' : 'text-slate-500 hover:text-slate-300'}`}
+              >
+                {active && <span className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-0.5 bg-indigo-400 rounded-full"></span>}
+                <span className="text-base">{tab.icon}</span>
+                <span className={`text-[9px] font-semibold ${active ? 'text-indigo-400' : ''}`}>{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      );
+    }
+
+    // =====================================================
+    // SHARED: MODAL WRAPPER
+    // =====================================================
+    function Modal({ onClose, children, wide }) {
+      return (
+        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in" onClick={onClose}>
+          <div className={`bg-white rounded-2xl shadow-2xl w-full overflow-hidden animate-slide-in ${wide ? 'max-w-lg' : 'max-w-sm'}`} onClick={e => e.stopPropagation()}>
+            {children}
+          </div>
+        </div>
+      );
+    }
+
+    // =====================================================
+    // SCREEN 1: DISCOVER SCREEN (Public Directory)
+    // =====================================================
+    function DiscoverScreen() {
+      const { user } = useContext(AuthContext);
+      const { navigateTo } = useContext(NavContext);
+      const { institutes, classes, teachers, teacherCourses, enrollRequests, setEnrollRequests } = useContext(AppDataContext);
+      const { addToast } = useContext(ToastContext);
+
+      const [search, setSearch] = useState('');
+      const [filter, setFilter] = useState('All');
+      const [selectedClass, setSelectedClass] = useState(null);
+      const [selectedInstitute, setSelectedInstitute] = useState(null);
+
+      const filters = ['All', 'Class 10', 'Class 11', 'Class 12', 'Science', 'Commerce', 'JEE'];
+
+      const filteredInstitutes = useMemo(() => {
+        return institutes.filter(inst => {
+          const matchSearch = !search || inst.name.toLowerCase().includes(search.toLowerCase()) || inst.city.toLowerCase().includes(search.toLowerCase());
+          if (!matchSearch) return false;
+          if (filter === 'All') return true;
+          const instClasses = classes.filter(c => c.instituteId === inst.id);
+          return instClasses.some(c => c.name.includes(filter));
+        });
+      }, [institutes, classes, search, filter]);
+
+      const handleJoinRequest = (classItem, type) => {
+        if (!user) { navigateTo('/login'); return; }
+        const req = {
+          id: 'REQ-' + Date.now(),
+          type: user.role === 'student' ? 'student' : 'teacher',
+          studentId: user.id, studentName: user.name,
+          teacherId: user.id, teacherName: user.name,
+          classId: classItem.id, className: classItem.name,
+          instituteId: classItem.instituteId,
+          status: 'pending', timestamp: new Date().toISOString(),
+        };
+        setEnrollRequests(prev => [...prev, req]);
+        addToast(`विनंती पाठवली! Owner लवकरच approve करतील. 🎉`, 'success');
+        setSelectedClass(null);
+      };
+
+      const independentTeachers = teachers.filter(t => t.isIndependent);
+
+      return (
+        <div className="flex-1 flex flex-col bg-slate-50 min-h-full">
+          <Header />
+
+          {/* Hero */}
+          <section className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white px-5 py-8 text-center">
+            <span className="inline-block bg-indigo-500/20 text-indigo-300 text-[10px] font-bold px-3 py-1 rounded-full border border-indigo-500/30 mb-3 animate-pulse2">
+              🚀 India's #1 Coaching Class Super App
+            </span>
+            <h2 className="text-xl font-black leading-tight mb-2">
+              Har Class Digital,<br/>
+              <span className="gradient-text">Har Student Connected</span>
+            </h2>
+            <p className="text-xs text-slate-400 mb-5">"प्रगतीची नवी दिशा, डिजिटल शिक्षणाचा वसा!"</p>
+
+            {/* Search */}
+            <div className="relative max-w-md mx-auto">
+              <input
+                type="text"
+                placeholder="🔍 Institute, city, class search kara..."
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-white placeholder-slate-400 text-xs focus:bg-white/20"
+              />
+            </div>
+          </section>
+
+          {/* Filters */}
+          <div className="px-4 py-3 flex gap-2 overflow-x-auto shrink-0 bg-slate-900 border-b border-slate-800">
+            {filters.map(f => (
+              <button
+                key={f}
+                onClick={() => setFilter(f)}
+                className={`shrink-0 px-3 py-1 rounded-full text-[10px] font-bold transition-all ${filter === f ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}
+              >{f}</button>
+            ))}
+          </div>
+
+          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 max-w-3xl mx-auto w-full">
+            {/* Institute Cards */}
+            <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">📚 Institute Directory</h3>
+            {filteredInstitutes.length === 0 && (
+              <div className="text-center py-8 text-slate-400 text-xs">कोणताही institute सापडला नाही 😔</div>
+            )}
+            {filteredInstitutes.map(inst => {
+              const instClasses = classes.filter(c => c.instituteId === inst.id);
+              const instTeachers = teachers.filter(t => inst.teachers?.includes(t.id));
+              return (
+                <div key={inst.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm card-hover overflow-hidden">
+                  <div className="p-4">
+                    <div className="flex justify-between items-start mb-2">
+                      <div>
+                        <h4 className="font-black text-sm text-slate-900">🏫 {inst.name}</h4>
+                        <p className="text-[10px] text-slate-500 mt-0.5">📍 {inst.location}</p>
+                        <p className="text-[10px] text-slate-400">Est. {inst.yearEstablished} • 📞 {inst.contact}</p>
+                      </div>
+                      <div className="text-right">
+                        <span className="inline-block bg-amber-50 text-amber-700 text-[10px] font-bold px-2 py-0.5 rounded-full border border-amber-200">⭐ {inst.rating}</span>
+                      </div>
+                    </div>
+
+                    {/* Class chips */}
+                    <div className="mt-3">
+                      <p className="text-[9px] text-slate-400 font-bold uppercase mb-1.5">Available Classes:</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {instClasses.map(cls => (
+                          <button
+                            key={cls.id}
+                            onClick={() => setSelectedClass({ ...cls, institute: inst })}
+                            className="px-2.5 py-1 bg-indigo-50 text-indigo-700 text-[10px] font-bold rounded-lg border border-indigo-200 hover:bg-indigo-600 hover:text-white transition-all"
+                          >{cls.name}</button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Faculty preview */}
+                    {instTeachers.length > 0 && (
+                      <div className="mt-3 flex gap-1.5">
+                        {instTeachers.slice(0,3).map(t => (
+                          <span key={t.id} className="text-[9px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-medium">{t.name.split(' ')[0]}</span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Independent Teachers */}
+            <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mt-6">👨‍🏫 Independent Tutors</h3>
+            {independentTeachers.map(t => {
+              const tCourses = teacherCourses.filter(c => c.teacherId === t.id);
+              return (
+                <div key={t.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm card-hover p-4">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <h4 className="font-black text-sm text-slate-900">{t.name}</h4>
+                      <p className="text-[10px] text-slate-500">{t.subject} • {t.qualification}</p>
+                      <p className="text-[10px] text-slate-400">{t.exp} experience • {t.city}</p>
+                      <div className="flex items-center gap-2 mt-1">
+                        <span className="text-[10px] bg-amber-50 text-amber-700 font-bold px-1.5 py-0.5 rounded border border-amber-200">⭐ {t.rating}</span>
+                        <span className="text-[10px] text-emerald-600 font-bold">{t.charges}</span>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => addToast('Trial class booking request sent! 📞', 'success')}
+                      className="bg-indigo-600 text-white text-[10px] font-bold px-3 py-1.5 rounded-xl hover:bg-indigo-500 transition-all"
+                    >Book Trial</button>
+                  </div>
+
+                  {tCourses.length > 0 && (
+                    <div className="mt-3 border-t border-slate-50 pt-3">
+                      <p className="text-[9px] text-slate-400 font-bold uppercase mb-1.5">Published Courses:</p>
+                      <div className="space-y-1.5">
+                        {tCourses.map(c => (
+                          <div key={c.id} className="flex justify-between items-center bg-slate-50 rounded-lg px-2.5 py-1.5">
+                            <div>
+                              <p className="text-[10px] font-bold text-slate-800">{c.title}</p>
+                              <p className="text-[9px] text-slate-400">{c.duration} • {c.buyers} students</p>
+                            </div>
+                            <span className="text-[10px] font-black text-indigo-700">₹{c.price}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Class Detail Modal */}
+          {selectedClass && (
+            <Modal onClose={() => setSelectedClass(null)} wide>
+              <div className="bg-gradient-to-br from-indigo-900 to-slate-900 p-5 text-white">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <h3 className="font-black text-base">{selectedClass.name}</h3>
+                    <p className="text-[10px] text-indigo-300">{selectedClass.institute?.name} • {selectedClass.medium} Medium</p>
+                  </div>
+                  <button onClick={() => setSelectedClass(null)} className="text-slate-400 hover:text-white text-lg">✕</button>
+                </div>
+                <div className="mt-3 bg-white/10 rounded-xl px-4 py-3 text-center">
+                  <p className="text-[10px] text-indigo-300">Monthly Fee</p>
+                  <p className="text-2xl font-black">₹{selectedClass.fee?.toLocaleString()}</p>
+                </div>
+              </div>
+              <div className="p-4 space-y-3">
+                <div>
+                  <p className="text-[10px] text-slate-500 font-bold uppercase mb-2">Subjects</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(selectedClass.subjects || []).map(s => (
+                      <span key={s} className="text-[10px] bg-indigo-50 text-indigo-700 font-semibold px-2 py-0.5 rounded">{s}</span>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <p className="text-[10px] text-slate-500 font-bold uppercase mb-2">Faculty</p>
+                  {teachers.filter(t => (selectedClass.teachers||[]).includes(t.id)).map(t => (
+                    <div key={t.id} className="flex justify-between items-center py-1.5 border-b border-slate-50">
+                      <div>
+                        <p className="text-xs font-bold text-slate-800">{t.name}</p>
+                        <p className="text-[9px] text-slate-400">{t.subject} • {t.qualification}</p>
+                      </div>
+                      <span className="text-[10px] text-amber-600 font-bold">⭐ {t.rating}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex gap-2 mt-3">
+                  {user?.role === 'student' && (
+                    <button
+                      onClick={() => handleJoinRequest(selectedClass, 'student')}
+                      className="flex-1 bg-indigo-600 text-white font-bold py-2 rounded-xl text-xs hover:bg-indigo-500 transition-all"
+                    >📩 Join Request पाठवा</button>
+                  )}
+                  {user?.role === 'teacher' && (
+                    <button
+                      onClick={() => handleJoinRequest(selectedClass, 'teacher')}
+                      className="flex-1 bg-emerald-600 text-white font-bold py-2 rounded-xl text-xs hover:bg-emerald-500 transition-all"
+                    >👨‍🏫 Apply to Teach</button>
+                  )}
+                  {!user && (
+                    <button
+                      onClick={() => navigateTo('/login')}
+                      className="flex-1 bg-indigo-600 text-white font-bold py-2 rounded-xl text-xs"
+                    >Login करा पहिल्यांदा 🔐</button>
+                  )}
+                </div>
+              </div>
+            </Modal>
+          )}
+        </div>
+      );
+    }
+
+    // =====================================================
+    // SCREEN 2: LOGIN PAGE
+    // =====================================================
+    function LoginPage({ forceRole }) {
+      const { login } = useContext(AuthContext);
+      const { navigateTo } = useContext(NavContext);
+      const { addToast } = useContext(ToastContext);
+      const [role, setRole] = useState(forceRole || 'student');
+      const [id, setId] = useState('');
+      const [pass, setPass] = useState('');
+      const [loading, setLoading] = useState(false);
+
+      const roles = [
+        { id:'student', title:'Student', subTitle:'विद्यार्थी', icon:'🎓', color:'bg-blue-600',   light:'bg-blue-50 border-blue-200' },
+        { id:'teacher', title:'Teacher', subTitle:'शिक्षक',     icon:'👨‍🏫', color:'bg-emerald-600', light:'bg-emerald-50 border-emerald-200' },
+        { id:'owner',   title:'Owner',   subTitle:'प्रशासक',    icon:'🏢', color:'bg-purple-600',  light:'bg-purple-50 border-purple-200' },
+        { id:'parent',  title:'Parent',  subTitle:'पालक',       icon:'👨‍👩‍👧', color:'bg-amber-600',   light:'bg-amber-50 border-amber-200' },
+      ];
+
+      const CREDS = {
+        student: { id:'STU-001', pass:'student123' },
+        teacher: { id:'TCH-001', pass:'teacher123' },
+        owner:   { id:'MGT-001', pass:'admin123' },
+        parent:  { id:'PAR-001', pass:'parent123' },
+      };
+
+      const fillDemo = (r) => {
+        setRole(r);
+        setId(CREDS[r].id);
+        setPass(CREDS[r].pass);
+      };
+
+      const handleSubmit = (e) => {
+        e.preventDefault();
+        if (!id || !pass) { addToast('ID आणि Password टाका!', 'error'); return; }
+        setLoading(true);
+        setTimeout(() => {
+          setLoading(false);
+          const cred = CREDS[role];
+          if (cred && id === cred.id && pass === cred.pass) {
+            login(role, id);
+          } else {
+            addToast('चुकीचा ID किंवा Password! 🔒', 'error');
+          }
+        }, 900);
+      };
+
+      return (
+        <div className="flex-1 flex flex-col min-h-full bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900">
+          <Header />
+          <div className="flex-1 flex items-center justify-center p-4">
+            <div className="w-full max-w-sm">
+              <div className="text-center mb-6">
+                <h2 className="text-2xl font-black text-white">Vedo Login</h2>
+                <p className="text-xs text-slate-400 mt-1">Virtual Education Desk Operator • तुमची भूमिका निवडा आणि login करा</p>
+              </div>
+
+              <div className="bg-slate-900/80 border border-slate-700 rounded-3xl p-5 shadow-2xl">
+                {/* Role selector 2x2 */}
+                <div className="grid grid-cols-2 gap-2.5 mb-5">
+                  {roles.map(r => (
+                    <button
+                      key={r.id}
+                      onClick={() => setRole(r.id)}
+                      className={`p-3 rounded-2xl border-2 flex flex-col items-center gap-1 transition-all ${
+                        role === r.id ? `border-indigo-500 bg-indigo-600/20 text-white` : 'border-slate-700 bg-slate-800/50 text-slate-400 hover:border-slate-600'
+                      }`}
+                    >
+                      <span className="text-2xl">{r.icon}</span>
+                      <span className="text-[10px] font-black">{r.title}</span>
+                      <span className="text-[8px] text-slate-500">{r.subTitle}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <form onSubmit={handleSubmit} className="space-y-3">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Unique ID</label>
+                    <input
+                      type="text" value={id} onChange={e => setId(e.target.value)}
+                      placeholder={`उदा. ${CREDS[role].id}`}
+                      className="w-full px-4 py-2.5 text-xs bg-slate-800 border border-slate-700 text-white rounded-xl placeholder-slate-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Password</label>
+                    <input
+                      type="password" value={pass} onChange={e => setPass(e.target.value)}
+                      placeholder="पासवर्ड टाका"
+                      className="w-full px-4 py-2.5 text-xs bg-slate-800 border border-slate-700 text-white rounded-xl placeholder-slate-500"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-black py-3 rounded-xl text-xs transition-all shadow-lg disabled:opacity-60"
+                  >
+                    {loading ? '🔄 Verifying...' : `Login as ${roles.find(r2=>r2.id===role)?.title} →`}
+                  </button>
+                </form>
+
+                {/* Demo autofill */}
+                <div className="mt-4 pt-4 border-t border-slate-800">
+                  <p className="text-[9px] text-slate-500 font-bold uppercase text-center mb-2">⚡ Demo Quick Login</p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {roles.map(r => (
+                      <button
+                        key={r.id}
+                        onClick={() => fillDemo(r.id)}
+                        className="text-[9px] p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-left font-bold transition-all"
+                      >{r.icon} {r.title}</button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <p className="text-center mt-3 text-[10px] text-slate-600">
+                <button onClick={() => navigateTo('/discover')} className="text-indigo-400 hover:underline">← Discovery Screen वर जा</button>
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // =====================================================
+    // SCREEN 3: STUDENT DASHBOARD
+    // =====================================================
+    function StudentDashboard({ initialTab }) {
+      const { user } = useContext(AuthContext);
+      const { navigateTo } = useContext(NavContext);
+      const { addToast } = useContext(ToastContext);
+      const { lectures, notes, scheduleItems, institutes } = useContext(AppDataContext);
+
+      const [tab, setTab] = useState(initialTab || 'home');
+      const [subjFilter, setSubjFilter] = useState('All');
+      const [videoModal, setVideoModal] = useState(null);
+      const [noteModal, setNoteModal] = useState(null);
+      const [doubtMsgs, setDoubtMsgs] = useState([
+        { sender:'ai', text:'नमस्ते! मी Vedo AI Assistant आहे. तुमची कोणतीही शंका विचारा! 🤖\n\n📚 Math, Physics, Chemistry, Biology — सर्व विषय available आहेत.' },
+      ]);
+      const [doubtText, setDoubtText] = useState('');
+      const [aiTyping, setAiTyping] = useState(false);
+      const doubtEndRef = useRef(null);
+
+      const student = INITIAL_STUDENTS.find(s => s.id === user?.id) || INITIAL_STUDENTS[0];
+
+      const tabs = [
+        { id:'home',     label:'Home',     icon:'🏠' },
+        { id:'lectures', label:'Lectures', icon:'📹' },
+        { id:'notes',    label:'Notes',    icon:'📚' },
+        { id:'doubts',   label:'AI Doubts',icon:'🤖' },
+        { id:'schedule', label:'Schedule', icon:'📅' },
+        { id:'profile',  label:'Profile',  icon:'👤' },
+      ];
+
+      const subjects = ['All', 'Mathematics', 'Physics', 'Chemistry', 'Science', 'English'];
+      const filteredLectures = subjFilter === 'All' ? lectures : lectures.filter(l => l.subject === subjFilter);
+
+      useEffect(() => {
+        if (tab === 'doubts') doubtEndRef.current?.scrollIntoView({ behavior:'smooth' });
+      }, [doubtMsgs, tab]);
+
+      const aiReplies = {
+        math:    '📐 गणित:\nतुमचा प्रश्न छान आहे! Formula वापरा:\n**s = ut + ½at²**\nजर u=5, a=2, t=3 असेल तर:\ns = (5×3) + ½×2×9 = 15 + 9 = **24 metres** ✅',
+        physics: '⚛️ Physics:\nNewton\'s Second Law: **F = ma**\nImportant: Force = mass × acceleration\nBoard exam साठी हे formula नक्की लक्षात ठेवा!',
+        chem:    '🧪 Chemistry:\nOrganic chemistry मध्ये Carbon चे 4 bonds असतात.\nAlkane: CₙH₂ₙ₊₂ formula लक्षात ठेवा.\nNCERT Chapter 4 नीट वाचा!',
+        default: '🌟 खूपच छान प्रश्न! तुमच्या board syllabus नुसार उत्तर:\n\nहा concept समजण्यासाठी NCERT textbook मधील examples solve करा. Practice sets जास्त helpful असतात!\n\nआणखी काही विचारायचे असेल तर सांगा 😊',
+      };
+
+      const sendDoubt = () => {
+        if (!doubtText.trim()) return;
+        const text = doubtText;
+        setDoubtMsgs(prev => [...prev, { sender:'student', text }]);
+        setDoubtText('');
+        setAiTyping(true);
+        setTimeout(() => {
+          const lower = text.toLowerCase();
+          let reply = aiReplies.default;
+          if (lower.includes('math') || lower.includes('गणित') || lower.includes('formula') || lower.includes('equation')) reply = aiReplies.math;
+          else if (lower.includes('physics') || lower.includes('force') || lower.includes('newton') || lower.includes('optic')) reply = aiReplies.physics;
+          else if (lower.includes('chem') || lower.includes('carbon') || lower.includes('organic')) reply = aiReplies.chem;
+          setDoubtMsgs(prev => [...prev, { sender:'ai', text: reply }]);
+          setAiTyping(false);
+          addToast('AI कडून उत्तर आले! 🤖', 'success');
+        }, 1400);
+      };
+
+      const shortcuts = [
+        { icon:'📹', label:'Recorded Classes', action:() => setTab('lectures') },
+        { icon:'🤖', label:'Ask AI Doubt',     action:() => setTab('doubts') },
+        { icon:'📅', label:'My Schedule',      action:() => setTab('schedule') },
+        { icon:'📝', label:'Notes & PDF',      action:() => setTab('notes') },
+        { icon:'💰', label:'Fee Status',       action:() => addToast('Fee: ₹3,600 Pending ⚠️', 'error') },
+        { icon:'📊', label:'My Progress',      action:() => setTab('profile') },
+      ];
+
+      const scoreData = [72, 78, 75, 82, 80, 91];
+      const months = ['Jan','Feb','Mar','Apr','May','Jun'];
+
+      return (
+        <div className="flex-1 flex flex-col h-full bg-slate-50">
+          <Header title={`${student.name} • ${student.batch}`} />
+          <div className="flex-1 overflow-y-auto">
+
+            {/* HOME TAB */}
+            {tab === 'home' && (
+              <div className="p-4 space-y-4 max-w-md mx-auto w-full">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 bg-indigo-100 rounded-2xl flex items-center justify-center text-indigo-700 font-black text-sm">
+                    {student.name.split(' ').map(n=>n[0]).join('')}
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-black text-slate-900">नमस्ते, {student.name.split(' ')[0]}! 👋</h2>
+                    <p className="text-[10px] text-slate-400">{student.batch}</p>
+                  </div>
+                </div>
+
+                {/* Stat cards 2x2 */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  {[
+                    { label:'उपस्थिती', value:`${student.attendance}%`, sub:'This month', color:'text-indigo-700', bg:'bg-indigo-50', prog:student.attendance },
+                    { label:'रँक',      value:`#${student.rank}`,       sub:'Batch B / 35', color:'text-amber-700', bg:'bg-amber-50', prog:null },
+                    { label:'Doubts Solved', value:student.doubtsSolved, sub:'Total AI solved', color:'text-emerald-700', bg:'bg-emerald-50', prog:null },
+                    { label:'Next Test', value:'3 Days', sub:'Physics — Optics', color:'text-rose-700', bg:'bg-rose-50', prog:null },
+                  ].map((s,i) => (
+                    <div key={i} className={`${s.bg} rounded-2xl p-3 border border-white shadow-sm`}>
+                      <p className="text-[9px] text-slate-400 font-bold uppercase">{s.label}</p>
+                      <p className={`text-xl font-black ${s.color} mt-0.5`}>{s.value}</p>
+                      <p className="text-[9px] text-slate-400 mt-0.5">{s.sub}</p>
+                      {s.prog && (
+                        <div className="mt-1.5 bg-white/60 rounded-full h-1">
+                          <div style={{width:`${s.prog}%`}} className="h-1 bg-indigo-500 rounded-full"></div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Quick Shortcuts */}
+                <div>
+                  <h3 className="text-[10px] text-slate-400 font-bold uppercase mb-2">Quick Access</h3>
+                  <div className="grid grid-cols-3 gap-2">
+                    {shortcuts.map((s,i) => (
+                      <button key={i} onClick={s.action} className="bg-white rounded-2xl p-3 border border-slate-100 flex flex-col items-center gap-1.5 hover:border-indigo-300 hover:bg-indigo-50 transition-all shadow-sm card-hover">
+                        <span className="text-xl">{s.icon}</span>
+                        <span className="text-[9px] text-slate-600 font-semibold text-center leading-tight">{s.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Joined Institute */}
+                <div className="bg-gradient-to-r from-indigo-900 to-slate-900 rounded-2xl p-4 text-white">
+                  <p className="text-[9px] text-indigo-300 font-bold uppercase mb-1.5">Joined Institute</p>
+                  <h4 className="font-black text-sm">🏫 Vedo Super Academy</h4>
+                  <p className="text-[10px] text-indigo-300 mt-0.5">Shivajinagar, Pune • ⭐ 4.8</p>
+                  <div className="flex gap-1.5 mt-2.5">
+                    {INITIAL_TEACHERS.filter(t=>!t.isIndependent).slice(0,3).map(t => (
+                      <div key={t.id} className="bg-white/10 rounded-xl px-2.5 py-1.5 text-[9px] text-center">
+                        <p className="font-bold">{t.name.split(' ')[0]}</p>
+                        <p className="text-indigo-300">{t.subject}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* LECTURES TAB */}
+            {tab === 'lectures' && (
+              <div className="p-4 space-y-3 max-w-md mx-auto w-full">
+                <h3 className="text-xs font-bold text-slate-500 uppercase">Live & Recorded Lectures</h3>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {subjects.map(s => (
+                    <button key={s} onClick={() => setSubjFilter(s)} className={`shrink-0 px-3 py-1 rounded-full text-[10px] font-bold transition-all ${subjFilter===s ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-500'}`}>{s}</button>
+                  ))}
+                </div>
+                {filteredLectures.map(lec => (
+                  <div key={lec.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+                    <div className="p-3 flex justify-between items-center">
+                      <div className="flex-1">
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <span className="text-[8px] bg-indigo-100 text-indigo-700 font-bold px-2 py-0.5 rounded uppercase">{lec.subject}</span>
+                          {lec.isLive && <span className="text-[8px] bg-red-600 text-white font-bold px-1.5 py-0.5 rounded animate-pulse2">● LIVE</span>}
+                        </div>
+                        <h4 className="text-xs font-bold text-slate-900">{lec.title}</h4>
+                        <p className="text-[9px] text-slate-400 mt-0.5">{lec.teacher} • {lec.duration} • {lec.date}</p>
+                      </div>
+                      <button onClick={() => setVideoModal(lec)} className="ml-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl p-2 transition-all">▶</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* NOTES TAB */}
+            {tab === 'notes' && (
+              <div className="p-4 space-y-3 max-w-md mx-auto w-full">
+                <h3 className="text-xs font-bold text-slate-500 uppercase">📝 Study Material (PDF)</h3>
+                {notes.map(n => (
+                  <div key={n.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-3 flex items-center gap-3">
+                    <div className="w-10 h-10 bg-red-50 border border-red-100 rounded-xl flex items-center justify-center text-lg shrink-0">📄</div>
+                    <div className="flex-1 min-w-0">
+                      <h4 className="text-xs font-bold text-slate-900 truncate">{n.title}</h4>
+                      <p className="text-[9px] text-slate-400">{n.subject} • {n.date} • {n.size}</p>
+                    </div>
+                    <div className="flex gap-1.5 shrink-0">
+                      <button onClick={() => setNoteModal(n)} className="text-[9px] bg-indigo-50 text-indigo-700 font-bold px-2 py-1 rounded-lg">Preview</button>
+                      <button onClick={() => addToast('PDF Download सुरू झाले! 📥', 'info')} className="text-[9px] bg-slate-900 text-white font-bold px-2 py-1 rounded-lg">↓</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* DOUBTS AI TAB */}
+            {tab === 'doubts' && (
+              <div className="flex flex-col h-full" style={{height:'calc(100vh - 180px)'}}>
+                <div className="bg-gradient-to-r from-indigo-900 to-purple-900 text-white px-4 py-2.5 flex items-center gap-2 shrink-0">
+                  <span className="text-lg animate-bounce2">🤖</span>
+                  <div>
+                    <p className="text-xs font-black">Vedo AI Assistant</p>
+                    <p className="text-[9px] text-indigo-300">Virtual Education Desk Operator • Syllabus-aware • Always online</p>
+                  </div>
+                </div>
+                <div className="flex-1 overflow-y-auto p-3 space-y-3 bg-slate-50">
+                  {doubtMsgs.map((m,i) => (
+                    <div key={i} className={`flex ${m.sender==='ai' ? 'justify-start' : 'justify-end'}`}>
+                      {m.sender==='ai' && <span className="text-base mr-1.5 self-end">🤖</span>}
+                      <div className={`max-w-[80%] p-3 rounded-2xl text-[10px] leading-relaxed whitespace-pre-wrap ${m.sender==='ai' ? 'bg-white border border-slate-100 shadow-sm text-slate-800 rounded-tl-none' : 'bg-indigo-600 text-white rounded-tr-none'}`}>
+                        {m.text}
+                      </div>
+                    </div>
+                  ))}
+                  {aiTyping && (
+                    <div className="flex justify-start items-center gap-1.5">
+                      <span className="text-base">🤖</span>
+                      <div className="bg-white border border-slate-100 rounded-2xl px-4 py-2.5 flex gap-1">
+                        {[0,1,2].map(i => <span key={i} className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce2" style={{animationDelay:`${i*0.15}s`}}></span>)}
+                      </div>
+                    </div>
+                  )}
+                  <div ref={doubtEndRef}></div>
+                </div>
+                <div className="p-3 bg-white border-t border-slate-100 flex gap-2 shrink-0">
+                  <input
+                    type="text"
+                    value={doubtText}
+                    onChange={e => setDoubtText(e.target.value)}
+                    onKeyDown={e => e.key==='Enter' && sendDoubt()}
+                    placeholder="तुमची शंका विचारा... (Math, Physics, Chem)"
+                    className="flex-1 px-3 py-2 text-[10px] bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                  <button onClick={sendDoubt} className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[10px] px-3 py-2 rounded-xl transition-all">पाठवा</button>
+                </div>
+              </div>
+            )}
+
+            {/* SCHEDULE TAB */}
+            {tab === 'schedule' && (
+              <div className="p-4 max-w-md mx-auto w-full">
+                <h3 className="text-xs font-bold text-slate-500 uppercase mb-3">📅 Weekly Schedule (Mon–Sat)</h3>
+                <div className="space-y-2.5">
+                  {scheduleItems.map((day,i) => (
+                    <div key={i} className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+                      <div className="bg-slate-900 text-white px-3 py-1.5 text-[10px] font-black">{day.day}</div>
+                      <div className="p-2 space-y-1.5">
+                        {day.slots.map((slot,j) => (
+                          <div key={j} className={`${slot.color} text-white rounded-xl px-3 py-2 flex justify-between items-center`}>
+                            <div>
+                              <p className="text-[10px] font-black">{slot.subject}</p>
+                              <p className="text-[8px] opacity-80">{slot.teacher} • {slot.batch}</p>
+                            </div>
+                            <div className="text-right">
+                              <p className="text-[10px] font-black">{slot.time}</p>
+                              <p className="text-[8px] opacity-80">{slot.duration}</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* PROFILE TAB */}
+            {tab === 'profile' && (
+              <div className="p-4 space-y-4 max-w-md mx-auto w-full">
+                <div className="bg-gradient-to-r from-indigo-900 to-slate-900 rounded-2xl p-5 text-white text-center">
+                  <div className="w-14 h-14 bg-white/20 rounded-2xl mx-auto flex items-center justify-center text-white font-black text-lg mb-2">
+                    {student.name.split(' ').map(n=>n[0]).join('')}
+                  </div>
+                  <h3 className="font-black text-sm">{student.name}</h3>
+                  <p className="text-[10px] text-indigo-300">{student.id} • {student.batch}</p>
+                  <div className="flex justify-center gap-4 mt-3 text-center">
+                    <div><p className="text-lg font-black">{student.attendance}%</p><p className="text-[9px] text-indigo-300">Attendance</p></div>
+                    <div><p className="text-lg font-black">#{student.rank}</p><p className="text-[9px] text-indigo-300">Rank</p></div>
+                    <div><p className="text-lg font-black">{student.doubtsSolved}</p><p className="text-[9px] text-indigo-300">Doubts</p></div>
+                  </div>
+                </div>
+
+                {/* SVG Score Chart */}
+                <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+                  <h4 className="text-[10px] text-slate-400 font-bold uppercase text-center mb-3">Score Trends (Last 6 Months)</h4>
+                  <svg viewBox="0 0 300 120" className="w-full">
+                    <defs>
+                      <linearGradient id="scoreGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#6366f1" stopOpacity="0.4"/>
+                        <stop offset="100%" stopColor="#6366f1" stopOpacity="0"/>
+                      </linearGradient>
+                    </defs>
+                    {/* Grid lines */}
+                    {[0,25,50,75,100].map((v,i) => (
+                      <line key={i} x1="30" y1={10+v*0.9} x2="290" y2={10+v*0.9} stroke="#f1f5f9" strokeWidth="1"/>
+                    ))}
+                    {/* Area */}
+                    <path d={`M 50,${100-(scoreData[0]-60)*1.8} ${scoreData.map((v,i) => `L ${50+i*48},${100-(v-60)*1.8}`).join(' ')} L ${50+5*48},110 L 50,110 Z`} fill="url(#scoreGrad)"/>
+                    {/* Line */}
+                    <path d={`M 50,${100-(scoreData[0]-60)*1.8} ${scoreData.map((v,i) => `L ${50+i*48},${100-(v-60)*1.8}`).join(' ')}`} fill="none" stroke="#6366f1" strokeWidth="2.5" strokeLinecap="round"/>
+                    {/* Dots */}
+                    {scoreData.map((v,i) => (
+                      <g key={i}>
+                        <circle cx={50+i*48} cy={100-(v-60)*1.8} r="4" fill="#6366f1"/>
+                        <text x={50+i*48} y={100-(v-60)*1.8-8} fontSize="7" fill="#64748b" textAnchor="middle">{v}%</text>
+                        <text x={50+i*48} y="116" fontSize="7" fill="#94a3b8" textAnchor="middle">{months[i]}</text>
+                      </g>
+                    ))}
+                    <line x1="30" y1="100" x2="290" y2="100" stroke="#e2e8f0" strokeWidth="1"/>
+                  </svg>
+                </div>
+
+                <button
+                  onClick={() => navigateTo('/discover')}
+                  className="w-full bg-indigo-600 text-white font-bold py-3 rounded-2xl text-xs hover:bg-indigo-500 transition-all"
+                >➕ नवीन Institute Join करा</button>
+              </div>
+            )}
+          </div>
+          <BottomNav activeTab={tab} tabs={tabs} onTabChange={setTab} />
+
+          {/* Video Modal */}
+          {videoModal && (
+            <Modal onClose={() => setVideoModal(null)}>
+              <div className="bg-slate-950 p-3 flex justify-between items-center">
+                <span className="text-[9px] bg-red-600 text-white px-2 py-0.5 rounded font-bold">📹 SIMULATED VIDEO PLAYER</span>
+                <button onClick={() => setVideoModal(null)} className="text-slate-400 hover:text-white text-sm">✕</button>
+              </div>
+              <div className="aspect-video bg-gradient-to-br from-slate-900 to-indigo-950 flex flex-col items-center justify-center text-white">
+                <span className="text-4xl mb-2">{videoModal.isLive ? '🔴' : '▶️'}</span>
+                <p className="text-sm font-bold px-4 text-center">{videoModal.title}</p>
+                <p className="text-[10px] text-slate-400 mt-1">{videoModal.teacher} • {videoModal.duration}</p>
+                {videoModal.isLive && <span className="mt-2 text-[9px] bg-red-600 px-2 py-0.5 rounded animate-pulse2">LIVE NOW</span>}
+              </div>
+              <div className="p-3 bg-slate-50 flex items-center gap-3 text-xs">
+                <button className="flex-1 bg-indigo-600 text-white py-1.5 rounded-xl font-bold">{videoModal.isLive ? '🔴 Join Live' : '▶ Play'}</button>
+                <button onClick={() => setVideoModal(null)} className="flex-1 bg-slate-200 text-slate-700 py-1.5 rounded-xl font-bold">Close</button>
+              </div>
+            </Modal>
+          )}
+
+          {/* Note Preview Modal */}
+          {noteModal && (
+            <Modal onClose={() => setNoteModal(null)}>
+              <div className="bg-indigo-900 text-white p-4 flex justify-between items-start">
+                <div>
+                  <h3 className="font-black text-sm">{noteModal.title}</h3>
+                  <p className="text-[10px] text-indigo-300">{noteModal.subject} • {noteModal.size}</p>
+                </div>
+                <button onClick={() => setNoteModal(null)} className="text-slate-400 hover:text-white">✕</button>
+              </div>
+              <div className="p-4 text-xs text-slate-700 space-y-2">
+                <p className="font-bold text-slate-900">Preview (First Page)</p>
+                <div className="bg-slate-50 rounded-xl p-3 text-[10px] leading-relaxed border border-slate-200 font-mono">
+                  <p className="font-bold mb-2">📄 {noteModal.title}</p>
+                  <p>Subject: {noteModal.subject}</p>
+                  <p>Prepared by: {noteModal.teacher}</p>
+                  <p>Date: {noteModal.date}</p>
+                  <hr className="my-2 border-slate-300"/>
+                  <p>Key Formula/Concept:</p>
+                  <p className="mt-1 text-indigo-700 font-bold">Board exam साठी हे notes खूप उपयुक्त आहेत. Practice questions page 3-7 वर आहेत.</p>
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={() => { addToast('PDF Download सुरू झाले! 📥', 'info'); setNoteModal(null); }} className="flex-1 bg-indigo-600 text-white py-1.5 rounded-xl font-bold">Download PDF</button>
+                  <button onClick={() => setNoteModal(null)} className="flex-1 bg-slate-100 text-slate-700 py-1.5 rounded-xl font-bold">Close</button>
+                </div>
+              </div>
+            </Modal>
+          )}
+        </div>
+      );
+    }
+
+    // =====================================================
+    // SCREEN 4: TEACHER DASHBOARD
+    // =====================================================
+    function TeacherDashboard({ initialTab }) {
+      const { user } = useContext(AuthContext);
+      const { navigateTo } = useContext(NavContext);
+      const { addToast } = useContext(ToastContext);
+      const { teacherCourses, setTeacherCourses, scheduleItems, lectures, setLectures, notes, setNotes } = useContext(AppDataContext);
+
+      const [tab, setTab] = useState(initialTab || 'home');
+      const [uploadType, setUploadType] = useState('institute');
+      const [uploadForm, setUploadForm] = useState({ topic:'', subject:'Mathematics', batch:'Class 10 Semi-English', type:'lecture' });
+      const [attendance, setAttendance] = useState(INITIAL_STUDENTS.map(s => ({ ...s, present:true })));
+      const [selectedBatch, setSelectedBatch] = useState('Class 10 Semi-English');
+      const [courseForm, setCourseForm] = useState({ title:'', subject:'Mathematics', description:'', price:'', duration:'', targetClass:'Class 12' });
+      const [showCourseForm, setShowCourseForm] = useState(false);
+
+      const teacher = INITIAL_TEACHERS.find(t => t.id === user?.teacherRef) || INITIAL_TEACHERS[0];
+      const myCourses = teacherCourses.filter(c => c.teacherId === teacher.id);
+
+      const tabs = [
+        { id:'home',       label:'Home',      icon:'🏠' },
+        { id:'upload',     label:'Upload',    icon:'📤' },
+        { id:'attendance', label:'Attendance',icon:'📝' },
+        { id:'schedule',   label:'Schedule',  icon:'📅' },
+        { id:'courses',    label:'Courses',   icon:'🎓' },
+        { id:'earnings',   label:'Earnings',  icon:'💰' },
+      ];
+
+      const markAll = (present) => {
+        setAttendance(prev => prev.map(s => ({ ...s, present })));
+        addToast(present ? 'सर्व विद्यार्थी हजर नोंदवले! ✅' : 'सर्व गैरहजर नोंदवले! ❌', 'info');
+      };
+
+      const handleUpload = (e) => {
+        e.preventDefault();
+        if (!uploadForm.topic) { addToast('Topic name टाका!', 'error'); return; }
+        if (uploadForm.type === 'lecture') {
+          setLectures(prev => [...prev, {
+            id: 'LEC-' + Date.now(), subject: uploadForm.subject, title: uploadForm.topic,
+            teacher: teacher.name, teacherId: teacher.id, duration: '1h 00m', date: 'Just now',
+            isLive: false, classId: 'CLS-001', views: 0,
+          }]);
+        } else {
+          setNotes(prev => [...prev, {
+            id: 'NOT-' + Date.now(), subject: uploadForm.subject, title: uploadForm.topic,
+            teacher: teacher.name, teacherId: teacher.id, date: new Date().toLocaleDateString(),
+            fileType: 'PDF', size: '1.0 MB', classId: 'CLS-001',
+          }]);
+        }
+        addToast('Content यशस्वीरीत्या publish झाले! 🚀', 'success');
+        setUploadForm(prev => ({ ...prev, topic:'' }));
+      };
+
+      const handleCreateCourse = (e) => {
+        e.preventDefault();
+        if (!courseForm.title || !courseForm.price) { addToast('Title आणि Price टाका!', 'error'); return; }
+        const newCourse = {
+          id: 'CRS-' + Date.now(), teacherId: teacher.id, ...courseForm,
+          price: parseInt(courseForm.price), rating: 4.5, buyers: 0,
+        };
+        setTeacherCourses(prev => [...prev, newCourse]);
+        addToast('Course Discover screen वर publish झाला! 🎉', 'success');
+        setShowCourseForm(false);
+        setCourseForm({ title:'', subject:'Mathematics', description:'', price:'', duration:'', targetClass:'Class 12' });
+      };
+
+      const earningsData = [32000, 38000, 45000, 52000, 61000, 65000];
+      const earMonths = ['Jan','Feb','Mar','Apr','May','Jun'];
+
+      return (
+        <div className="flex-1 flex flex-col h-full bg-slate-50">
+          <Header title={`${teacher.name} • ${teacher.subject}`} />
+          <div className="flex-1 overflow-y-auto">
+
+            {/* HOME */}
+            {tab === 'home' && (
+              <div className="p-4 space-y-4 max-w-md mx-auto w-full">
+                <div>
+                  <h2 className="text-sm font-black">Good Morning, {teacher.name.split(' ')[0]}! 🙏</h2>
+                  <p className="text-[10px] text-slate-400">{teacher.subject} • {teacher.qualification}</p>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {[
+                    { label:'Lectures',  value:lectures.filter(l=>l.teacherId===teacher.id).length + 8, bg:'bg-indigo-50',  color:'text-indigo-700' },
+                    { label:'Rating ⭐', value:teacher.rating, bg:'bg-amber-50',   color:'text-amber-700' },
+                    { label:'My Courses',value:myCourses.length, bg:'bg-emerald-50', color:'text-emerald-700' },
+                    { label:'Monthly ₹', value:'₹65k', bg:'bg-purple-50',  color:'text-purple-700' },
+                  ].map((s,i) => (
+                    <div key={i} className={`${s.bg} rounded-2xl p-3 border border-white shadow-sm`}>
+                      <p className="text-[9px] text-slate-400 font-bold uppercase">{s.label}</p>
+                      <p className={`text-xl font-black ${s.color}`}>{s.value}</p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Joined Institute */}
+                {!teacher.isIndependent && (
+                  <div className="bg-gradient-to-r from-indigo-900 to-slate-900 rounded-2xl p-4 text-white">
+                    <p className="text-[9px] text-indigo-300 font-bold uppercase mb-1">Joined Institute</p>
+                    <h4 className="font-black text-sm">🏫 Vedo Super Academy</h4>
+                    <p className="text-[10px] text-indigo-300 mt-0.5">Class 10 & 12 assigned</p>
+                    <div className="flex gap-1.5 mt-2">
+                      {['Class 10 Semi-English','Class 12 Science'].map(c => (
+                        <span key={c} className="bg-white/10 text-white text-[9px] px-2 py-0.5 rounded-full">{c}</span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {teacher.isIndependent && (
+                  <div className="bg-gradient-to-r from-emerald-900 to-slate-900 rounded-2xl p-4 text-white">
+                    <p className="text-[9px] text-emerald-300 font-bold uppercase mb-1">Independent Teacher</p>
+                    <p className="text-[10px] text-emerald-200">Discover screen वर courses publish करा आणि students enroll करा!</p>
+                    <button onClick={() => setTab('courses')} className="mt-2 bg-emerald-500 text-white text-[9px] font-bold px-3 py-1.5 rounded-xl">Create Course →</button>
+                  </div>
+                )}
+
+                <div className="flex gap-2">
+                  <button onClick={() => setTab('upload')} className="flex-1 bg-indigo-600 text-white text-[10px] font-bold py-2 rounded-xl">📤 Upload Content</button>
+                  <button onClick={() => setTab('attendance')} className="flex-1 bg-slate-900 text-white text-[10px] font-bold py-2 rounded-xl">📝 Attendance</button>
+                </div>
+              </div>
+            )}
+
+            {/* UPLOAD */}
+            {tab === 'upload' && (
+              <div className="p-4 max-w-md mx-auto w-full">
+                <h3 className="text-xs font-bold text-slate-500 uppercase mb-3">Upload Study Content</h3>
+                <div className="flex gap-2 mb-4">
+                  <button onClick={() => setUploadType('institute')} className={`flex-1 py-2 text-[10px] font-bold rounded-xl transition-all ${uploadType==='institute' ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-500'}`}>🏫 Institute Class</button>
+                  <button onClick={() => setUploadType('course')} className={`flex-1 py-2 text-[10px] font-bold rounded-xl transition-all ${uploadType==='course' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200 text-slate-500'}`}>🎓 My Course</button>
+                </div>
+                <form onSubmit={handleUpload} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 space-y-3">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 block mb-1">Content Type</label>
+                    <select value={uploadForm.type} onChange={e => setUploadForm(p=>({...p, type:e.target.value}))} className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white">
+                      <option value="lecture">📹 Video Lecture</option>
+                      <option value="note">📄 PDF Notes</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 block mb-1">Topic / Title</label>
+                    <input type="text" value={uploadForm.topic} onChange={e => setUploadForm(p=>({...p, topic:e.target.value}))} placeholder="e.g. Trigonometry Session 4" className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"/>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 block mb-1">Subject</label>
+                    <select value={uploadForm.subject} onChange={e => setUploadForm(p=>({...p, subject:e.target.value}))} className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white">
+                      {['Mathematics','Physics','Chemistry','Biology','English','Science'].map(s => <option key={s}>{s}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 block mb-1">Batch / Class</label>
+                    <select value={uploadForm.batch} onChange={e => setUploadForm(p=>({...p, batch:e.target.value}))} className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white">
+                      {INITIAL_CLASSES.map(c => <option key={c.id}>{c.name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 block mb-1">File Upload (Mock)</label>
+                    <div className="border-2 border-dashed border-slate-200 rounded-xl p-4 text-center text-[10px] text-slate-400">
+                      <span className="text-2xl block mb-1">📎</span>
+                      Click to select file (simulated)
+                    </div>
+                  </div>
+                  <button type="submit" className="w-full bg-indigo-600 text-white font-bold py-2.5 rounded-xl text-xs hover:bg-indigo-500 transition-all">🚀 Publish Now</button>
+                </form>
+              </div>
+            )}
+
+            {/* ATTENDANCE */}
+            {tab === 'attendance' && (
+              <div className="p-4 max-w-md mx-auto w-full">
+                <h3 className="text-xs font-bold text-slate-500 uppercase mb-3">📝 Roll Call</h3>
+                <select value={selectedBatch} onChange={e => setSelectedBatch(e.target.value)} className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white mb-3">
+                  {INITIAL_CLASSES.map(c => <option key={c.id}>{c.name}</option>)}
+                </select>
+                <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-slate-50 flex justify-between items-center">
+                    <span className="text-[10px] font-bold text-slate-500">{INITIAL_STUDENTS.length} Students</span>
+                    <div className="flex gap-1.5">
+                      <button onClick={() => markAll(true)} className="text-[9px] bg-emerald-100 text-emerald-700 font-bold px-2.5 py-1 rounded-lg">All Present</button>
+                      <button onClick={() => markAll(false)} className="text-[9px] bg-rose-100 text-rose-700 font-bold px-2.5 py-1 rounded-lg">All Absent</button>
+                    </div>
+                  </div>
+                  <div className="divide-y divide-slate-50 max-h-72 overflow-y-auto">
+                    {attendance.map(s => (
+                      <div key={s.id} className="px-4 py-2.5 flex justify-between items-center">
+                        <div>
+                          <p className="text-xs font-semibold text-slate-800">{s.name}</p>
+                          <p className="text-[9px] text-slate-400">{s.id}</p>
+                        </div>
+                        <button
+                          onClick={() => setAttendance(prev => prev.map(r => r.id===s.id ? {...r, present:!r.present} : r))}
+                          className={`px-3 py-1 rounded-xl text-[9px] font-black transition-all ${s.present ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}`}
+                        >{s.present ? '✅ हजर' : '❌ गैरहजर'}</button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="p-3 border-t border-slate-50">
+                    <button onClick={() => addToast('हजेरी यशस्वीपणे नोंदवली! 📋', 'success')} className="w-full bg-indigo-600 text-white font-bold py-2 rounded-xl text-xs">Submit Roll Call</button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* SCHEDULE */}
+            {tab === 'schedule' && (
+              <div className="p-4 max-w-md mx-auto w-full">
+                <h3 className="text-xs font-bold text-slate-500 uppercase mb-3">📅 My Weekly Schedule</h3>
+                <div className="space-y-2.5">
+                  {scheduleItems.map((day,i) => (
+                    <div key={i} className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+                      <div className="bg-slate-800 text-white px-3 py-1.5 text-[10px] font-black">{day.day}</div>
+                      <div className="p-2 space-y-1.5">
+                        {day.slots.map((slot,j) => (
+                          <div key={j} className={`${slot.color} text-white rounded-xl px-3 py-2 flex justify-between`}>
+                            <div>
+                              <p className="text-[10px] font-black">{slot.subject}</p>
+                              <p className="text-[8px] opacity-80">{slot.batch}</p>
+                            </div>
+                            <p className="text-[10px] font-bold">{slot.time}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* COURSES */}
+            {tab === 'courses' && (
+              <div className="p-4 max-w-md mx-auto w-full space-y-4">
+                <div className="flex justify-between items-center">
+                  <h3 className="text-xs font-bold text-slate-500 uppercase">My Independent Courses</h3>
+                  <button onClick={() => setShowCourseForm(!showCourseForm)} className="bg-indigo-600 text-white text-[10px] font-bold px-3 py-1.5 rounded-xl">+ Create</button>
+                </div>
+
+                {showCourseForm && (
+                  <form onSubmit={handleCreateCourse} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 space-y-3 animate-slide-in">
+                    <h4 className="text-xs font-bold text-slate-800">New Course</h4>
+                    {[
+                      { key:'title', label:'Course Title', placeholder:'e.g. Integration Masterclass' },
+                      { key:'description', label:'Description', placeholder:'Students will learn...' },
+                      { key:'price', label:'Price (₹)', placeholder:'e.g. 99', type:'number' },
+                      { key:'duration', label:'Duration', placeholder:'e.g. 6 Hours' },
+                    ].map(f => (
+                      <div key={f.key}>
+                        <label className="text-[10px] font-bold text-slate-500 block mb-1">{f.label}</label>
+                        <input type={f.type||'text'} value={courseForm[f.key]} onChange={e => setCourseForm(p=>({...p, [f.key]:e.target.value}))} placeholder={f.placeholder} className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"/>
+                      </div>
+                    ))}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-500 block mb-1">Subject</label>
+                        <select value={courseForm.subject} onChange={e => setCourseForm(p=>({...p, subject:e.target.value}))} className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white">
+                          {['Mathematics','Physics','Chemistry','Biology','English'].map(s => <option key={s}>{s}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-500 block mb-1">Target Class</label>
+                        <select value={courseForm.targetClass} onChange={e => setCourseForm(p=>({...p, targetClass:e.target.value}))} className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white">
+                          {['Class 10','Class 11','Class 12','Class 11-12','JEE/NEET'].map(c => <option key={c}>{c}</option>)}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="flex gap-2">
+                      <button type="submit" className="flex-1 bg-indigo-600 text-white font-bold py-2 rounded-xl text-xs">🚀 Publish Course</button>
+                      <button type="button" onClick={() => setShowCourseForm(false)} className="flex-1 bg-slate-100 text-slate-600 font-bold py-2 rounded-xl text-xs">Cancel</button>
+                    </div>
+                  </form>
+                )}
+
+                {myCourses.length === 0 && !showCourseForm && (
+                  <div className="text-center py-8 text-slate-400 text-xs">
+                    <span className="text-4xl block mb-2">🎓</span>
+                    अजून कोणताही course नाही. Create करा!
+                  </div>
+                )}
+                {myCourses.map(c => (
+                  <div key={c.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <h4 className="text-xs font-black text-slate-900">{c.title}</h4>
+                        <p className="text-[10px] text-slate-500">{c.subject} • {c.targetClass} • {c.duration}</p>
+                        <p className="text-[10px] text-slate-400 mt-0.5">{c.description}</p>
+                      </div>
+                      <div className="text-right ml-2">
+                        <p className="text-sm font-black text-indigo-700">₹{c.price}</p>
+                        <p className="text-[9px] text-slate-400">{c.buyers} enrolled</p>
+                      </div>
+                    </div>
+                    <div className="flex gap-1.5 mt-2">
+                      <span className="text-[9px] bg-emerald-100 text-emerald-700 font-bold px-2 py-0.5 rounded-full">⭐ {c.rating}</span>
+                      <span className="text-[9px] bg-indigo-50 text-indigo-600 font-bold px-2 py-0.5 rounded-full">✅ Live on Discover</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* EARNINGS */}
+            {tab === 'earnings' && (
+              <div className="p-4 max-w-md mx-auto w-full space-y-4">
+                <h3 className="text-xs font-bold text-slate-500 uppercase">💰 Monthly Earnings</h3>
+                <div className="bg-gradient-to-r from-indigo-900 to-purple-900 rounded-2xl p-4 text-white text-center">
+                  <p className="text-[10px] text-indigo-300">This Month (June 2026)</p>
+                  <p className="text-3xl font-black">₹65,000</p>
+                  <p className="text-[10px] text-emerald-400 mt-1">↑ 6.6% from last month</p>
+                </div>
+
+                {/* SVG Bar Chart */}
+                <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+                  <h4 className="text-[10px] text-slate-400 font-bold uppercase text-center mb-3">Earnings Trend</h4>
+                  <svg viewBox="0 0 300 110" className="w-full">
+                    {earningsData.map((v,i) => {
+                      const h = ((v-20000)/60000)*80;
+                      const x = 20 + i * 46;
+                      return (
+                        <g key={i}>
+                          <rect x={x} y={90-h} width="26" height={h} fill={i===5?'#10b981':'#6366f1'} rx="4"/>
+                          <text x={x+13} y={90-h-5} fontSize="7" fill="#64748b" textAnchor="middle">₹{Math.round(v/1000)}k</text>
+                          <text x={x+13} y="105" fontSize="7" fill="#94a3b8" textAnchor="middle">{earMonths[i]}</text>
+                        </g>
+                      );
+                    })}
+                    <line x1="10" y1="90" x2="290" y2="90" stroke="#e2e8f0" strokeWidth="1"/>
+                  </svg>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+                  <h4 className="text-[10px] text-slate-500 font-bold uppercase mb-3">Breakdown</h4>
+                  {[
+                    { label:'Vedo Super Academy',   amount:'₹50,000', type:'Institute', color:'text-indigo-700' },
+                    { label:'Integration Masterclass', amount:'₹9,800',  type:'Course', color:'text-emerald-700' },
+                    { label:'Organic Chem Basics', amount:'₹5,200',  type:'Course', color:'text-emerald-700' },
+                  ].map((e,i) => (
+                    <div key={i} className="flex justify-between items-center py-2 border-b border-slate-50">
+                      <div>
+                        <p className="text-xs font-semibold text-slate-800">{e.label}</p>
+                        <p className="text-[9px] text-slate-400">{e.type}</p>
+                      </div>
+                      <p className={`text-xs font-black ${e.color}`}>{e.amount}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <BottomNav activeTab={tab} tabs={tabs} onTabChange={setTab} />
+        </div>
+      );
+    }
+
+    // =====================================================
+    // SCREEN 5: OWNER DASHBOARD
+    // =====================================================
+    function OwnerDashboard({ initialTab }) {
+      const { user } = useContext(AuthContext);
+      const { navigateTo } = useContext(NavContext);
+      const { addToast } = useContext(ToastContext);
+      const { institutes, setInstitutes, classes, setClasses, enrollRequests, setEnrollRequests, feeRecords, setFeeRecords, scheduleItems, setScheduleItems } = useContext(AppDataContext);
+
+      const [tab, setTab] = useState(initialTab || 'home');
+      const [aiGenerating, setAiGenerating] = useState(false);
+      const [scheduleGenerated, setScheduleGenerated] = useState(false);
+      const [classWizardStep, setClassWizardStep] = useState(0);
+      const [newClass, setNewClass] = useState({ name:'', medium:'English', subjects:'', fee:'', frequency:'Monthly' });
+      const [instProfile, setInstProfile] = useState(institutes.find(i=>i.id==='INST-001') || institutes[0]);
+
+      const myInstitute = institutes.find(i => i.id === user?.instituteId) || institutes[0];
+      const myClasses = classes.filter(c => c.instituteId === myInstitute?.id);
+      const myFeeRecords = feeRecords;
+      const pendingRequests = enrollRequests.filter(r => r.status === 'pending');
+      const totalRevenue = myFeeRecords.reduce((sum, f) => sum + f.amountPaid, 0);
+      const outstanding = myFeeRecords.reduce((sum, f) => sum + (f.totalDue - f.amountPaid), 0);
+
+      const tabs = [
+        { id:'home',      label:'Home',      icon:'🏢' },
+        { id:'classes',   label:'Classes',   icon:'📚' },
+        { id:'requests',  label:'Requests',  icon:'📩' },
+        { id:'schedule',  label:'Schedule',  icon:'🪄' },
+        { id:'fees',      label:'Fees',      icon:'💰' },
+        { id:'analytics', label:'Analytics', icon:'📊' },
+        { id:'settings',  label:'Settings',  icon:'⚙️' },
+      ];
+
+      const handleApprove = (reqId) => {
+        setEnrollRequests(prev => prev.map(r => r.id===reqId ? {...r, status:'approved'} : r));
+        addToast('Request Approved! ✅ Student/Teacher added.', 'success');
+      };
+      const handleReject = (reqId) => {
+        setEnrollRequests(prev => prev.map(r => r.id===reqId ? {...r, status:'rejected'} : r));
+        addToast('Request नाकारली.', 'info');
+      };
+
+      const generateSchedule = () => {
+        setAiGenerating(true);
+        setTimeout(() => {
+          setAiGenerating(false);
+          setScheduleGenerated(true);
+          addToast('🪄 AI वेळापत्रक तयार झाले! सर्व conflicts resolve झाले.', 'success');
+        }, 2000);
+      };
+
+      const markFeePaid = (feeId) => {
+        setFeeRecords(prev => prev.map(f => f.id===feeId ? {...f, status:'paid', amountPaid:f.totalDue, lastPayment:new Date().toISOString().split('T')[0]} : f));
+        addToast('Fee Paid म्हणून mark केली! ✅', 'success');
+      };
+
+      const sendReminder = (studentName) => {
+        addToast(`SMS Reminder ${studentName} यांना पाठवला! 📱`, 'success');
+      };
+
+      const publishClass = () => {
+        if (!newClass.name) { addToast('Class name टाका!', 'error'); return; }
+        setClasses(prev => [...prev, {
+          id: 'CLS-' + Date.now(), instituteId: myInstitute.id, name: newClass.name,
+          medium: newClass.medium, fee: parseInt(newClass.fee)||0, frequency: newClass.frequency,
+          subjects: newClass.subjects.split(',').map(s=>s.trim()), teachers: [],
+        }]);
+        addToast('नवीन Standard published! 🎉', 'success');
+        setClassWizardStep(0);
+        setNewClass({ name:'', medium:'English', subjects:'', fee:'', frequency:'Monthly' });
+      };
+
+      const feeStatusColor = { paid:'text-emerald-600', partial:'text-amber-600', overdue:'text-rose-600' };
+      const feeStatusIcon  = { paid:'✅', partial:'⚠️', overdue:'🔴' };
+
+      const revenueData = [85000, 92000, 105000, 98000, 118000, 124000];
+
+      return (
+        <div className="flex-1 flex flex-col h-full bg-slate-50">
+          <Header title={`${myInstitute?.name} — Owner Dashboard`} />
+          <div className="flex-1 overflow-y-auto">
+
+            {/* HOME */}
+            {tab === 'home' && (
+              <div className="p-4 space-y-4 max-w-2xl mx-auto w-full">
+                {/* Institute banner */}
+                <div className="bg-gradient-to-br from-indigo-900 via-purple-900 to-slate-900 rounded-2xl p-5 text-white">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <span className="text-[9px] bg-indigo-500/30 text-indigo-200 px-2 py-0.5 rounded-full font-bold">VERIFIED INSTITUTE</span>
+                      <h2 className="text-lg font-black mt-1">{myInstitute?.name}</h2>
+                      <p className="text-[10px] text-indigo-300 mt-0.5">📍 {myInstitute?.location}</p>
+                    </div>
+                    <span className="text-2xl font-black text-amber-300">⭐ {myInstitute?.rating}</span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2 mt-4">
+                    {[
+                      { label:'Students', value:'342' },
+                      { label:'Teachers', value:'3' },
+                      { label:'Classes',  value:myClasses.length },
+                      { label:'Pending',  value:pendingRequests.length },
+                    ].map((s,i) => (
+                      <div key={i} className="bg-white/10 rounded-xl text-center py-2">
+                        <p className="text-sm font-black">{s.value}</p>
+                        <p className="text-[8px] text-indigo-300">{s.label}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Revenue summary */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="bg-emerald-50 rounded-2xl p-3 border border-emerald-100">
+                    <p className="text-[9px] text-emerald-600 font-bold uppercase">Total Collected</p>
+                    <p className="text-lg font-black text-emerald-700">₹{totalRevenue.toLocaleString()}</p>
+                  </div>
+                  <div className="bg-rose-50 rounded-2xl p-3 border border-rose-100">
+                    <p className="text-[9px] text-rose-600 font-bold uppercase">Outstanding</p>
+                    <p className="text-lg font-black text-rose-700">₹{outstanding.toLocaleString()}</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { label:'Setup Profile', icon:'⚙️', action:() => setTab('settings') },
+                    { label:'Add Standard',  icon:'➕', action:() => setTab('classes') },
+                    { label:'View Requests', icon:'📩', action:() => setTab('requests') },
+                  ].map((a,i) => (
+                    <button key={i} onClick={a.action} className="bg-white rounded-2xl p-3 border border-slate-100 shadow-sm flex flex-col items-center gap-1.5 text-[10px] font-bold text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 transition-all card-hover">
+                      <span className="text-xl">{a.icon}</span>{a.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* CLASSES TAB */}
+            {tab === 'classes' && (
+              <div className="p-4 max-w-2xl mx-auto w-full space-y-4">
+                <div className="flex justify-between items-center">
+                  <h3 className="text-xs font-bold text-slate-500 uppercase">Active Standards</h3>
+                  <button onClick={() => setClassWizardStep(1)} className="bg-indigo-600 text-white text-[10px] font-bold px-3 py-1.5 rounded-xl">+ Add Standard</button>
+                </div>
+
+                {/* 3-Step Wizard */}
+                {classWizardStep > 0 && (
+                  <div className="bg-white rounded-2xl border border-indigo-200 shadow-sm p-4 animate-slide-in">
+                    <div className="flex gap-2 mb-4">
+                      {[1,2,3].map(s => (
+                        <div key={s} className={`flex-1 h-1.5 rounded-full ${classWizardStep >= s ? 'bg-indigo-600' : 'bg-slate-200'}`}></div>
+                      ))}
+                    </div>
+                    {classWizardStep === 1 && (
+                      <div className="space-y-3">
+                        <h4 className="text-xs font-bold">Step 1: Standard Details</h4>
+                        <input type="text" value={newClass.name} onChange={e => setNewClass(p=>({...p, name:e.target.value}))} placeholder="e.g. Class 10 Semi-English" className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"/>
+                        <select value={newClass.medium} onChange={e => setNewClass(p=>({...p, medium:e.target.value}))} className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white">
+                          {['English','Semi-English','Marathi','Hindi'].map(m => <option key={m}>{m}</option>)}
+                        </select>
+                        <button onClick={() => setClassWizardStep(2)} className="w-full bg-indigo-600 text-white font-bold py-2 rounded-xl text-xs">Next →</button>
+                      </div>
+                    )}
+                    {classWizardStep === 2 && (
+                      <div className="space-y-3">
+                        <h4 className="text-xs font-bold">Step 2: Subjects & Faculty</h4>
+                        <input type="text" value={newClass.subjects} onChange={e => setNewClass(p=>({...p, subjects:e.target.value}))} placeholder="e.g. Math, Physics, Chemistry (comma separated)" className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"/>
+                        <div className="flex gap-2">
+                          <button onClick={() => setClassWizardStep(1)} className="flex-1 bg-slate-100 text-slate-600 font-bold py-2 rounded-xl text-xs">← Back</button>
+                          <button onClick={() => setClassWizardStep(3)} className="flex-1 bg-indigo-600 text-white font-bold py-2 rounded-xl text-xs">Next →</button>
+                        </div>
+                      </div>
+                    )}
+                    {classWizardStep === 3 && (
+                      <div className="space-y-3">
+                        <h4 className="text-xs font-bold">Step 3: Fee Structure</h4>
+                        <input type="number" value={newClass.fee} onChange={e => setNewClass(p=>({...p, fee:e.target.value}))} placeholder="Monthly Fee Amount (₹)" className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"/>
+                        <select value={newClass.frequency} onChange={e => setNewClass(p=>({...p, frequency:e.target.value}))} className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white">
+                          {['Monthly','Quarterly','Annual'].map(f => <option key={f}>{f}</option>)}
+                        </select>
+                        <div className="flex gap-2">
+                          <button onClick={() => setClassWizardStep(2)} className="flex-1 bg-slate-100 text-slate-600 font-bold py-2 rounded-xl text-xs">← Back</button>
+                          <button onClick={publishClass} className="flex-1 bg-emerald-600 text-white font-bold py-2 rounded-xl text-xs">🚀 Publish</button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {myClasses.map(cls => (
+                  <div key={cls.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <h4 className="text-xs font-black text-slate-900">{cls.name}</h4>
+                        <p className="text-[10px] text-slate-500">{cls.medium} Medium</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-sm font-black text-indigo-700">₹{cls.fee?.toLocaleString()}</p>
+                        <p className="text-[9px] text-slate-400">{cls.frequency}</p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {(cls.subjects||[]).map(s => (
+                        <span key={s} className="text-[9px] bg-indigo-50 text-indigo-600 font-semibold px-2 py-0.5 rounded">{s}</span>
+                      ))}
+                    </div>
+                    <div className="flex gap-2 mt-3">
+                      <button onClick={() => addToast('Class details updated! ✅', 'success')} className="flex-1 bg-slate-100 text-slate-700 font-bold py-1.5 rounded-xl text-[10px]">Edit</button>
+                      <button onClick={() => { setClasses(prev => prev.filter(c => c.id !== cls.id)); addToast('Class हटवली.', 'info'); }} className="flex-1 bg-rose-50 text-rose-600 font-bold py-1.5 rounded-xl text-[10px]">Remove</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* REQUESTS TAB */}
+            {tab === 'requests' && (
+              <div className="p-4 max-w-2xl mx-auto w-full space-y-3">
+                <h3 className="text-xs font-bold text-slate-500 uppercase">📩 Enrollment Requests ({pendingRequests.length} Pending)</h3>
+                {enrollRequests.length === 0 && (
+                  <div className="text-center py-8 text-slate-400 text-xs">कोणतीही pending request नाही 🎉</div>
+                )}
+                {enrollRequests.map(req => (
+                  <div key={req.id} className={`bg-white rounded-2xl border shadow-sm p-4 ${req.status==='pending' ? 'border-amber-200' : req.status==='approved' ? 'border-emerald-200' : 'border-rose-200'}`}>
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${req.type==='student' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                            {req.type==='student' ? '🎓 Student' : '👨‍🏫 Teacher'}
+                          </span>
+                          <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${req.status==='pending' ? 'bg-amber-100 text-amber-700' : req.status==='approved' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                            {req.status==='pending' ? '⏳ Pending' : req.status==='approved' ? '✅ Approved' : '❌ Rejected'}
+                          </span>
+                        </div>
+                        <p className="text-xs font-black text-slate-900 mt-1.5">{req.studentName || req.teacherName}</p>
+                        <p className="text-[10px] text-slate-500">{req.className} • {req.type==='teacher' ? `Subject: ${req.subject}` : ''}</p>
+                        <p className="text-[9px] text-slate-400">{new Date(req.timestamp).toLocaleDateString('mr-IN')}</p>
+                      </div>
+                      {req.status === 'pending' && (
+                        <div className="flex gap-1.5 ml-2">
+                          <button onClick={() => handleApprove(req.id)} className="bg-emerald-600 text-white text-[9px] font-bold px-2.5 py-1.5 rounded-xl">✓ Approve</button>
+                          <button onClick={() => handleReject(req.id)} className="bg-rose-600 text-white text-[9px] font-bold px-2.5 py-1.5 rounded-xl">✕ Reject</button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* SCHEDULE TAB */}
+            {tab === 'schedule' && (
+              <div className="p-4 max-w-2xl mx-auto w-full space-y-4">
+                <div className="bg-gradient-to-r from-purple-900 to-indigo-900 rounded-2xl p-4 text-white">
+                  <h3 className="font-black text-sm">🪄 AI Schedule Generator</h3>
+                  <p className="text-[10px] text-indigo-300 mt-1">शिक्षकांच्या availability नुसार conflict-free वेळापत्रक generate करा</p>
+                  {!aiGenerating && !scheduleGenerated && (
+                    <button onClick={generateSchedule} className="mt-3 bg-white text-indigo-900 font-black text-xs px-4 py-2 rounded-xl hover:bg-indigo-50 transition-all">🪄 Auto-Generate Weekly Schedule</button>
+                  )}
+                  {aiGenerating && (
+                    <div className="mt-3 flex items-center gap-2 text-xs">
+                      <span className="animate-spin-slow">⚙️</span>
+                      <span className="text-indigo-300">AI Matrix calculation चालू आहे... teacher availability check करत आहे...</span>
+                    </div>
+                  )}
+                  {scheduleGenerated && (
+                    <div className="mt-3 flex items-center gap-2">
+                      <span className="text-emerald-400 text-sm">✅</span>
+                      <span className="text-xs text-emerald-300 font-bold">Schedule तयार! 0 conflicts detected.</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2.5">
+                  {scheduleItems.map((day,i) => (
+                    <div key={i} className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+                      <div className="bg-slate-900 text-white px-3 py-1.5 text-[10px] font-black flex justify-between">
+                        <span>{day.day}</span>
+                        <button onClick={() => addToast(`${day.day} schedule edited! ✅`, 'info')} className="text-slate-400 text-[9px]">Edit</button>
+                      </div>
+                      <div className="p-2 space-y-1.5">
+                        {day.slots.map((slot,j) => (
+                          <div key={j} className={`${slot.color} text-white rounded-xl px-3 py-2 flex justify-between`}>
+                            <div>
+                              <p className="text-[10px] font-black">{slot.subject}</p>
+                              <p className="text-[8px] opacity-80">{slot.teacher} • {slot.batch}</p>
+                            </div>
+                            <p className="text-[10px] font-bold">{slot.time}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* FEES TAB */}
+            {tab === 'fees' && (
+              <div className="p-4 max-w-2xl mx-auto w-full space-y-4">
+                {/* Summary */}
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { label:'Collected',  value:`₹${totalRevenue.toLocaleString()}`, color:'text-emerald-700 bg-emerald-50 border-emerald-100' },
+                    { label:'Outstanding',value:`₹${outstanding.toLocaleString()}`,   color:'text-rose-700 bg-rose-50 border-rose-100' },
+                    { label:'Total Students',value:myFeeRecords.length,              color:'text-indigo-700 bg-indigo-50 border-indigo-100' },
+                  ].map((s,i) => (
+                    <div key={i} className={`${s.color} rounded-2xl p-3 border text-center`}>
+                      <p className="text-[9px] font-bold uppercase opacity-70">{s.label}</p>
+                      <p className="text-sm font-black">{s.value}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex justify-end">
+                  <button onClick={() => addToast('CSV Export झाले! 📊', 'success')} className="bg-slate-900 text-white text-[10px] font-bold px-3 py-1.5 rounded-xl">📥 Export CSV</button>
+                </div>
+
+                <div className="space-y-2">
+                  {myFeeRecords.map(rec => {
+                    const outstanding = rec.totalDue - rec.amountPaid;
+                    return (
+                      <div key={rec.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+                        <div className="flex justify-between items-start mb-2">
+                          <div>
+                            <h4 className="text-xs font-black text-slate-900">{rec.studentName}</h4>
+                            <p className="text-[10px] text-slate-500">{rec.className}</p>
+                          </div>
+                          <span className={`text-[10px] font-black ${feeStatusColor[rec.status]}`}>
+                            {feeStatusIcon[rec.status]} {rec.status.toUpperCase()}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 text-center mb-3">
+                          <div>
+                            <p className="text-[8px] text-slate-400 font-bold">Total</p>
+                            <p className="text-xs font-black text-slate-700">₹{rec.totalDue.toLocaleString()}</p>
+                          </div>
+                          <div>
+                            <p className="text-[8px] text-slate-400 font-bold">Paid</p>
+                            <p className="text-xs font-black text-emerald-600">₹{rec.amountPaid.toLocaleString()}</p>
+                          </div>
+                          <div>
+                            <p className="text-[8px] text-slate-400 font-bold">Due</p>
+                            <p className={`text-xs font-black ${outstanding>0 ? 'text-rose-600' : 'text-emerald-600'}`}>₹{outstanding.toLocaleString()}</p>
+                          </div>
+                        </div>
+                        {/* Progress bar */}
+                        <div className="bg-slate-100 rounded-full h-1.5 mb-3">
+                          <div style={{width:`${(rec.amountPaid/rec.totalDue)*100}%`}} className={`h-1.5 rounded-full ${rec.status==='paid' ? 'bg-emerald-500' : rec.status==='partial' ? 'bg-amber-500' : 'bg-rose-500'}`}></div>
+                        </div>
+                        <div className="flex gap-1.5">
+                          {rec.status !== 'paid' && (
+                            <button onClick={() => markFeePaid(rec.id)} className="flex-1 bg-emerald-600 text-white text-[9px] font-bold py-1.5 rounded-xl">Mark Paid ✅</button>
+                          )}
+                          <button onClick={() => sendReminder(rec.studentName)} className="flex-1 bg-amber-500 text-white text-[9px] font-bold py-1.5 rounded-xl">📱 Remind</button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* ANALYTICS TAB */}
+            {tab === 'analytics' && (
+              <div className="p-4 max-w-2xl mx-auto w-full space-y-4">
+                <h3 className="text-xs font-bold text-slate-500 uppercase">📊 AI Analytics Dashboard</h3>
+
+                {/* AI Insight Cards */}
+                <div className="space-y-2">
+                  {[
+                    { icon:'📉', color:'bg-rose-900 border-rose-700',   title:'Attendance Alert', text:'Physics attendance dropped 12% this week. Tuesday 4 PM slot has lowest attendance.', type:'warning' },
+                    { icon:'💰', color:'bg-amber-900 border-amber-700',  title:'Fee Alert', text:'3 students (Arjun, Amit, Rahul) have overdue payments for 30+ days. Send reminders!', type:'warning' },
+                    { icon:'🌟', color:'bg-emerald-900 border-emerald-700', title:'Top Performers', text:'Sneha Kulkarni (Rank #1, 95% attendance) and Priya Sharma (#2, 92%) are excelling!', type:'success' },
+                    { icon:'📈', color:'bg-indigo-900 border-indigo-700', title:'Growth Insight', text:'Monthly revenue grew 6.7% (₹1.18L → ₹1.24L). New enrollments up 8% this month.', type:'info' },
+                  ].map((card,i) => (
+                    <div key={i} className={`${card.color} border rounded-2xl p-4 text-white`}>
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="text-base">{card.icon}</span>
+                        <span className="text-[10px] font-black">{card.title}</span>
+                      </div>
+                      <p className="text-[10px] text-slate-300 leading-relaxed">{card.text}</p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Revenue SVG Chart */}
+                <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+                  <h4 className="text-[10px] text-slate-400 font-bold uppercase text-center mb-3">Monthly Revenue Trend (₹)</h4>
+                  <svg viewBox="0 0 300 100" className="w-full">
+                    <defs>
+                      <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#6366f1" stopOpacity="0.4"/>
+                        <stop offset="100%" stopColor="#6366f1" stopOpacity="0"/>
+                      </linearGradient>
+                    </defs>
+                    {(() => {
+                      const pts = revenueData.map((v,i) => ({ x: 20+i*46, y: 90-((v-80000)/60000)*70 }));
+                      return (
+                        <>
+                          <path d={`M ${pts[0].x},${pts[0].y} ${pts.map(p=>`L ${p.x},${p.y}`).join(' ')} L ${pts[5].x},90 L ${pts[0].x},90 Z`} fill="url(#revGrad)"/>
+                          <path d={`M ${pts[0].x},${pts[0].y} ${pts.map(p=>`L ${p.x},${p.y}`).join(' ')}`} fill="none" stroke="#6366f1" strokeWidth="2.5" strokeLinecap="round"/>
+                          {pts.map((p,i) => (
+                            <g key={i}>
+                              <circle cx={p.x} cy={p.y} r="3.5" fill={i===5 ? '#10b981' : '#6366f1'}/>
+                              <text x={p.x} y={p.y-7} fontSize="6.5" fill="#64748b" textAnchor="middle">₹{Math.round(revenueData[i]/1000)}k</text>
+                              <text x={p.x} y="99" fontSize="6.5" fill="#94a3b8" textAnchor="middle">{['J','F','M','A','M','J'][i]}</text>
+                            </g>
+                          ))}
+                        </>
+                      );
+                    })()}
+                    <line x1="10" y1="90" x2="290" y2="90" stroke="#e2e8f0" strokeWidth="1"/>
+                  </svg>
+                </div>
+
+                {/* Attendance breakdown */}
+                <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+                  <h4 className="text-[10px] text-slate-400 font-bold uppercase mb-3">Subject-wise Attendance</h4>
+                  {[
+                    { sub:'Mathematics', pct:89, color:'bg-indigo-500' },
+                    { sub:'Physics',     pct:74, color:'bg-blue-500' },
+                    { sub:'Chemistry',   pct:82, color:'bg-purple-500' },
+                    { sub:'Biology',     pct:91, color:'bg-emerald-500' },
+                  ].map((s,i) => (
+                    <div key={i} className="mb-2.5">
+                      <div className="flex justify-between text-[10px] mb-0.5">
+                        <span className="font-semibold text-slate-700">{s.sub}</span>
+                        <span className="font-black text-slate-500">{s.pct}%</span>
+                      </div>
+                      <div className="bg-slate-100 rounded-full h-2">
+                        <div style={{width:`${s.pct}%`}} className={`${s.color} h-2 rounded-full transition-all`}></div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* SETTINGS TAB */}
+            {tab === 'settings' && (
+              <div className="p-4 max-w-2xl mx-auto w-full space-y-4">
+                <h3 className="text-xs font-bold text-slate-500 uppercase">⚙️ Institute Profile</h3>
+                <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 space-y-3">
+                  {[
+                    { label:'Institute Name', key:'name' },
+                    { label:'City', key:'city' },
+                    { label:'Full Address', key:'location' },
+                    { label:'Contact Number', key:'contact' },
+                    { label:'Description', key:'description' },
+                  ].map(f => (
+                    <div key={f.key}>
+                      <label className="text-[10px] font-bold text-slate-500 block mb-1">{f.label}</label>
+                      {f.key === 'description' ? (
+                        <textarea value={instProfile?.[f.key]||''} onChange={e => setInstProfile(p => ({...p, [f.key]:e.target.value}))} rows="2" className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl resize-none"/>
+                      ) : (
+                        <input type="text" value={instProfile?.[f.key]||''} onChange={e => setInstProfile(p => ({...p, [f.key]:e.target.value}))} className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"/>
+                      )}
+                    </div>
+                  ))}
+                  <button onClick={() => { setInstitutes(prev => prev.map(i => i.id===myInstitute.id ? {...i, ...instProfile} : i)); addToast('Institute Profile saved! ✅', 'success'); }} className="w-full bg-indigo-600 text-white font-bold py-2.5 rounded-xl text-xs">💾 Save Changes</button>
+                </div>
+              </div>
+            )}
+          </div>
+          <BottomNav activeTab={tab} tabs={tabs} onTabChange={setTab} />
+        </div>
+      );
+    }
+
+    // =====================================================
+    // SCREEN 6: PARENT DASHBOARD
+    // =====================================================
+    function ParentDashboard({ initialTab }) {
+      const { user } = useContext(AuthContext);
+      const { addToast } = useContext(ToastContext);
+      const [tab, setTab] = useState(initialTab || 'home');
+      const [paymentModal, setPaymentModal] = useState(false);
+      const [paymentMethod, setPaymentMethod] = useState('upi');
+
+      const child = INITIAL_STUDENTS[0];
+      const feeRec = INITIAL_FEE_RECORDS[0];
+      const outstanding = feeRec.totalDue - feeRec.amountPaid;
+
+      const tabs = [
+        { id:'home',       label:'Home',       icon:'👪' },
+        { id:'progress',   label:'Progress',   icon:'📊' },
+        { id:'attendance', label:'Attendance', icon:'📅' },
+        { id:'fees',       label:'Fees',       icon:'💰' },
+        { id:'contact',    label:'Contact',    icon:'💬' },
+      ];
+
+      const scoreData = [72, 78, 75, 82, 80, 91];
+      const months = ['Jan','Feb','Mar','Apr','May','Jun'];
+
+      // Attendance mock: mix of present/absent
+      const attendanceDays = Array.from({length:28}, (_,i) => ({
+        day: i+1,
+        status: [3,7,12,19,24].includes(i+1) ? 'absent' : i+1 > 28 ? 'holiday' : 'present',
+      }));
+
+      return (
+        <div className="flex-1 flex flex-col h-full bg-slate-50">
+          <Header title={`${user?.name} — पालक पोर्टल`} />
+          <div className="flex-1 overflow-y-auto">
+
+            {/* HOME */}
+            {tab === 'home' && (
+              <div className="p-4 space-y-4 max-w-md mx-auto w-full">
+                <h2 className="text-sm font-black">नमस्ते, {user?.name}! 👋</h2>
+
+                {/* Child tracking card */}
+                <div className="bg-gradient-to-br from-indigo-900 via-purple-900 to-slate-900 rounded-2xl p-4 text-white">
+                  <span className="text-[9px] bg-indigo-500/30 text-indigo-200 px-2 py-0.5 rounded-full font-bold">विद्यार्थी ट्रॅकिंग कार्ड</span>
+                  <div className="flex justify-between items-center mt-2">
+                    <div>
+                      <h3 className="font-black text-sm">{child.name}</h3>
+                      <p className="text-[10px] text-indigo-300">{child.batch}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-lg font-black text-emerald-400">✅ PRESENT</p>
+                      <p className="text-[9px] text-slate-400">Today</p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 mt-3">
+                    <div className="bg-white/10 rounded-xl text-center py-2">
+                      <p className="text-sm font-black">{child.attendance}%</p>
+                      <p className="text-[8px] text-indigo-300">Attendance</p>
+                    </div>
+                    <div className="bg-white/10 rounded-xl text-center py-2">
+                      <p className="text-sm font-black">#{child.rank}</p>
+                      <p className="text-[8px] text-indigo-300">Rank</p>
+                    </div>
+                    <div className="bg-rose-500/20 rounded-xl text-center py-2">
+                      <p className="text-sm font-black text-rose-300">₹{outstanding.toLocaleString()}</p>
+                      <p className="text-[8px] text-rose-300">Fee Due</p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Announcements */}
+                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4">
+                  <p className="text-[9px] text-amber-700 font-bold uppercase mb-2">📢 Recent Announcement</p>
+                  <p className="text-xs font-semibold text-amber-900">Physics Test — 30 June 2026</p>
+                  <p className="text-[10px] text-amber-700 mt-0.5">Chapter 10 (Light) आणि Chapter 11 (Sound) या दोन chapters वर test होणार आहे. — Priya Maam</p>
+                </div>
+              </div>
+            )}
+
+            {/* PROGRESS */}
+            {tab === 'progress' && (
+              <div className="p-4 space-y-4 max-w-md mx-auto w-full">
+                <h3 className="text-xs font-bold text-slate-500 uppercase">{child.name} ची प्रगती</h3>
+
+                {/* SVG Line Chart */}
+                <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+                  <h4 className="text-[10px] text-slate-400 font-bold uppercase text-center mb-3">Score Trend (Last 6 Months)</h4>
+                  <svg viewBox="0 0 300 120" className="w-full">
+                    <defs>
+                      <linearGradient id="progGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#6366f1" stopOpacity="0.3"/>
+                        <stop offset="100%" stopColor="#6366f1" stopOpacity="0"/>
+                      </linearGradient>
+                    </defs>
+                    {(() => {
+                      const pts = scoreData.map((v,i) => ({ x: 40+i*44, y: 100-(v-60)*1.5 }));
+                      return (
+                        <>
+                          <path d={`M ${pts[0].x},${pts[0].y} ${pts.map(p=>`L ${p.x},${p.y}`).join(' ')} L ${pts[5].x},100 L ${pts[0].x},100 Z`} fill="url(#progGrad)"/>
+                          <path d={`M ${pts[0].x},${pts[0].y} ${pts.map(p=>`L ${p.x},${p.y}`).join(' ')}`} fill="none" stroke="#6366f1" strokeWidth="2.5" strokeLinecap="round"/>
+                          {pts.map((p,i) => (
+                            <g key={i}>
+                              <circle cx={p.x} cy={p.y} r="4" fill={i===5?'#10b981':'#6366f1'}/>
+                              <text x={p.x} y={p.y-8} fontSize="7.5" fill="#64748b" textAnchor="middle">{scoreData[i]}%</text>
+                              <text x={p.x} y="115" fontSize="7.5" fill="#94a3b8" textAnchor="middle">{months[i]}</text>
+                            </g>
+                          ))}
+                        </>
+                      );
+                    })()}
+                    <line x1="20" y1="100" x2="280" y2="100" stroke="#e2e8f0" strokeWidth="1"/>
+                  </svg>
+                </div>
+
+                {/* Subject bars */}
+                <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+                  <h4 className="text-[10px] text-slate-400 font-bold uppercase mb-3">Subject-wise Score</h4>
+                  {[
+                    { sub:'Mathematics', score:88, color:'bg-indigo-500' },
+                    { sub:'Physics',     score:74, color:'bg-blue-500',    alert:true },
+                    { sub:'Chemistry',   score:83, color:'bg-purple-500' },
+                    { sub:'English',     score:92, color:'bg-emerald-500' },
+                  ].map((s,i) => (
+                    <div key={i} className="mb-3">
+                      <div className="flex justify-between text-[10px] mb-1">
+                        <span className="font-semibold text-slate-700 flex items-center gap-1">{s.sub}{s.alert && <span className="text-amber-500">⚠️</span>}</span>
+                        <span className="font-black text-slate-600">{s.score}%</span>
+                      </div>
+                      <div className="bg-slate-100 rounded-full h-2.5">
+                        <div style={{width:`${s.score}%`}} className={`${s.color} h-2.5 rounded-full`}></div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* AI Insight */}
+                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4">
+                  <p className="text-[9px] text-amber-600 font-black uppercase mb-1.5">🪄 AI Progress Insight</p>
+                  <ul className="space-y-1.5">
+                    <li className="text-[10px] text-amber-900">📈 Mathematics मध्ये {child.name} चांगली प्रगती करत आहे! +16% last 2 months.</li>
+                    <li className="text-[10px] text-amber-900">⚠️ Physics मध्ये अधिक सराव करण्याची गरज आहे. Score 74% आहे.</li>
+                    <li className="text-[10px] text-amber-900">🌟 English सर्वोत्तम subject आहे! 92% — Keep it up!</li>
+                  </ul>
+                </div>
+              </div>
+            )}
+
+            {/* ATTENDANCE */}
+            {tab === 'attendance' && (
+              <div className="p-4 max-w-md mx-auto w-full space-y-4">
+                <h3 className="text-xs font-bold text-slate-500 uppercase">📅 Attendance — June 2026</h3>
+
+                <div className="bg-indigo-50 border border-indigo-100 rounded-2xl p-3 flex justify-around text-center">
+                  {[
+                    { label:'Present', value:'23', color:'text-emerald-600' },
+                    { label:'Absent',  value:'5',  color:'text-rose-600' },
+                    { label:'Total %', value:`${child.attendance}%`, color:'text-indigo-700' },
+                  ].map((s,i) => (
+                    <div key={i}>
+                      <p className={`text-lg font-black ${s.color}`}>{s.value}</p>
+                      <p className="text-[9px] text-slate-400 font-bold">{s.label}</p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Calendar grid */}
+                <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+                  <div className="grid grid-cols-7 gap-1 text-center text-[9px] font-bold text-slate-400 mb-2">
+                    {['S','M','T','W','T','F','S'].map((d,i) => <span key={i}>{d}</span>)}
+                  </div>
+                  <div className="grid grid-cols-7 gap-1">
+                    {attendanceDays.map(d => (
+                      <div key={d.day} className={`aspect-square rounded-lg flex items-center justify-center text-[10px] font-bold ${
+                        d.status==='present' ? 'bg-emerald-100 text-emerald-700' :
+                        d.status==='absent'  ? 'bg-rose-100 text-rose-700' :
+                        'bg-slate-100 text-slate-400'
+                      }`}>{d.day}</div>
+                    ))}
+                  </div>
+                  <div className="flex gap-3 mt-3 text-[9px] justify-center">
+                    <span className="flex items-center gap-1"><span className="w-2 h-2 bg-emerald-400 rounded"></span>Present</span>
+                    <span className="flex items-center gap-1"><span className="w-2 h-2 bg-rose-400 rounded"></span>Absent</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* FEES */}
+            {tab === 'fees' && (
+              <div className="p-4 max-w-md mx-auto w-full space-y-4">
+                <h3 className="text-xs font-bold text-slate-500 uppercase">💰 Fee Status</h3>
+
+                <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+                  <div className="flex justify-between items-start mb-3">
+                    <div>
+                      <p className="text-xs font-black text-slate-900">Coaching Term 2 — 2026</p>
+                      <p className="text-[10px] text-slate-400">Due: 15-Jul-2026 • {feeRec.className}</p>
+                    </div>
+                    <span className="text-[9px] bg-amber-100 text-amber-700 font-bold px-2 py-0.5 rounded-full">⚠️ PARTIAL</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-center mb-3">
+                    <div className="bg-slate-50 rounded-xl p-2">
+                      <p className="text-xs font-black text-slate-700">₹{feeRec.totalDue.toLocaleString()}</p>
+                      <p className="text-[8px] text-slate-400">Total</p>
+                    </div>
+                    <div className="bg-emerald-50 rounded-xl p-2">
+                      <p className="text-xs font-black text-emerald-600">₹{feeRec.amountPaid.toLocaleString()}</p>
+                      <p className="text-[8px] text-slate-400">Paid</p>
+                    </div>
+                    <div className="bg-rose-50 rounded-xl p-2">
+                      <p className="text-xs font-black text-rose-600">₹{outstanding.toLocaleString()}</p>
+                      <p className="text-[8px] text-slate-400">Due</p>
+                    </div>
+                  </div>
+                  <div className="bg-slate-100 rounded-full h-2 mb-3">
+                    <div style={{width:`${(feeRec.amountPaid/feeRec.totalDue)*100}%`}} className="h-2 bg-amber-500 rounded-full"></div>
+                  </div>
+                  <button onClick={() => setPaymentModal(true)} className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2.5 rounded-xl text-xs transition-all">💳 Pay Online (UPI / Card)</button>
+                </div>
+
+                {/* Payment history */}
+                <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+                  <h4 className="text-[10px] text-slate-400 font-bold uppercase mb-3">Payment History</h4>
+                  {[
+                    { date:'01 May 2026', amount:'₹4,800', method:'PhonePe', status:'Success' },
+                    { date:'01 Apr 2026', amount:'₹4,800', method:'GPay',    status:'Success' },
+                    { date:'01 Mar 2026', amount:'₹4,800', method:'UPI',     status:'Success' },
+                  ].map((p,i) => (
+                    <div key={i} className="flex justify-between items-center py-2 border-b border-slate-50">
+                      <div>
+                        <p className="text-[10px] font-semibold text-slate-800">{p.date}</p>
+                        <p className="text-[9px] text-slate-400">{p.method}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[10px] font-black text-emerald-600">{p.amount}</p>
+                        <p className="text-[9px] text-emerald-500">✅ {p.status}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* CONTACT */}
+            {tab === 'contact' && (
+              <div className="p-4 max-w-md mx-auto w-full space-y-4">
+                <h3 className="text-xs font-bold text-slate-500 uppercase">💬 Teacher Contact</h3>
+                {INITIAL_TEACHERS.filter(t => !t.isIndependent).map(t => (
+                  <div key={t.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <h4 className="text-xs font-black text-slate-900">{t.name}</h4>
+                        <p className="text-[10px] text-slate-500">{t.subject} • {t.qualification}</p>
+                        <span className="text-[9px] bg-amber-100 text-amber-700 font-bold px-1.5 py-0.5 rounded-full inline-block mt-1">⭐ {t.rating}</span>
+                      </div>
+                      <button
+                        onClick={() => addToast(`${t.name} यांना message पाठवला! 📨`, 'success')}
+                        className="bg-indigo-600 text-white text-[9px] font-bold px-3 py-1.5 rounded-xl"
+                      >Message</button>
+                    </div>
+                  </div>
+                ))}
+
+                {/* Institute contact */}
+                <div className="bg-indigo-900 rounded-2xl p-4 text-white">
+                  <p className="text-[9px] text-indigo-300 font-bold uppercase mb-1">Institute Contact</p>
+                  <h4 className="font-black text-sm">🏫 Vedo Super Academy</h4>
+                  <p className="text-[10px] text-indigo-300 mt-1">📍 Shivajinagar, Pune</p>
+                  <p className="text-[10px] text-indigo-300">📞 9876543210</p>
+                  <button
+                    onClick={() => addToast('Calling 9876543210... 📞', 'info')}
+                    className="mt-2 bg-white/10 text-white text-[9px] font-bold px-3 py-1.5 rounded-xl border border-white/20"
+                  >📞 Call Institute</button>
+                </div>
+              </div>
+            )}
+          </div>
+          <BottomNav activeTab={tab} tabs={tabs} onTabChange={setTab} />
+
+          {/* UPI Payment Modal */}
+          {paymentModal && (
+            <Modal onClose={() => setPaymentModal(false)}>
+              <div className="bg-gradient-to-r from-indigo-900 to-purple-900 p-5 text-white">
+                <div className="flex justify-between items-start">
+                  <h3 className="font-black text-sm">💳 Payment Gateway</h3>
+                  <button onClick={() => setPaymentModal(false)} className="text-slate-400 hover:text-white">✕</button>
+                </div>
+                <p className="text-3xl font-black mt-2">₹{outstanding.toLocaleString()}</p>
+                <p className="text-[10px] text-indigo-300">Outstanding balance</p>
+              </div>
+              <div className="p-4 space-y-3">
+                <div className="flex gap-2">
+                  {[
+                    { id:'upi', label:'UPI', icon:'📱' },
+                    { id:'card', label:'Card', icon:'💳' },
+                    { id:'netbanking', label:'NetBanking', icon:'🏦' },
+                  ].map(m => (
+                    <button key={m.id} onClick={() => setPaymentMethod(m.id)} className={`flex-1 py-2 text-[10px] font-bold rounded-xl transition-all ${paymentMethod===m.id ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                      {m.icon} {m.label}
+                    </button>
+                  ))}
+                </div>
+                {paymentMethod === 'upi' && (
+                  <div className="bg-slate-50 rounded-xl p-3 text-center">
+                    <p className="text-2xl mb-1">📱</p>
+                    <p className="text-[10px] font-bold text-slate-700">UPI ID: vedo@okaxis</p>
+                    <p className="text-[9px] text-slate-400 mt-1">PhonePe, GPay, Paytm accepted</p>
+                    <input type="text" placeholder="Your UPI ID" className="w-full mt-2 px-3 py-1.5 text-xs border border-slate-200 rounded-xl text-center"/>
+                  </div>
+                )}
+                <button
+                  onClick={() => { setPaymentModal(false); addToast('Payment Successful! ₹3,600 paid. ✅', 'success'); }}
+                  className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-black py-3 rounded-xl text-xs transition-all"
+                >✅ Pay ₹{outstanding.toLocaleString()} Now</button>
+              </div>
+            </Modal>
+          )}
+        </div>
+      );
+    }
+
+    // =====================================================
+    // MARKETPLACE SCREEN
+    // =====================================================
+    function MarketplaceLayout() {
+      const { navigateTo } = useContext(NavContext);
+      const { addToast } = useContext(ToastContext);
+      const { teachers, teacherCourses } = useContext(AppDataContext);
+
+      const [view, setView] = useState('tuition');
+      const [bookModal, setBookModal] = useState(null);
+
+      const allCourses = [...MARKET_CHAPTERS, ...teacherCourses.map(c => ({
+        id: c.id, title: c.title, subject: c.subject,
+        price: c.price, rating: c.rating, buyers: c.buyers,
+        duration: c.duration, teacher: teachers.find(t=>t.id===c.teacherId)?.name || 'Unknown',
+      }))];
+
+      return (
+        <div className="flex-1 flex flex-col h-full bg-slate-50">
+          <Header title="Vedo Marketplace" />
+
+          <div className="bg-slate-900 border-b border-slate-800 flex shrink-0">
+            <button onClick={() => setView('tuition')} className={`flex-1 py-2.5 text-[10px] font-bold text-center border-b-2 transition-all ${view==='tuition' ? 'border-indigo-500 text-indigo-400' : 'border-transparent text-slate-500'}`}>📍 Find Tutors</button>
+            <button onClick={() => setView('chapters')} className={`flex-1 py-2.5 text-[10px] font-bold text-center border-b-2 transition-all ${view==='chapters' ? 'border-indigo-500 text-indigo-400' : 'border-transparent text-slate-500'}`}>📖 Chapter Store</button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-3 max-w-2xl mx-auto w-full">
+            {view === 'tuition' && teachers.map(t => (
+              <div key={t.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 card-hover">
+                <div className="flex justify-between items-start">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 bg-indigo-100 rounded-2xl flex items-center justify-center text-indigo-700 font-black text-xs shrink-0">
+                      {t.name.split(' ').map(n=>n[0]).join('').slice(0,2)}
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-black text-slate-900">{t.name}</h4>
+                      <p className="text-[10px] text-slate-500">{t.subject} • {t.qualification}</p>
+                      <p className="text-[10px] text-slate-400">{t.exp} exp • {t.city}</p>
+                      <div className="flex items-center gap-2 mt-1">
+                        <span className="text-[9px] bg-amber-100 text-amber-700 font-bold px-1.5 py-0.5 rounded-full border border-amber-200">⭐ {t.rating}</span>
+                        <span className="text-[9px] text-emerald-600 font-bold">{t.charges}</span>
+                        {t.isIndependent && <span className="text-[9px] bg-purple-100 text-purple-700 font-bold px-1.5 py-0.5 rounded-full">Independent</span>}
+                      </div>
+                    </div>
+                  </div>
+                  <button onClick={() => setBookModal(t)} className="bg-indigo-600 text-white text-[9px] font-bold px-3 py-1.5 rounded-xl hover:bg-indigo-500 transition-all">Book Trial</button>
+                </div>
+                <p className="text-[10px] text-slate-500 mt-2 leading-relaxed">{t.bio}</p>
+              </div>
+            ))}
+
+            {view === 'chapters' && allCourses.map(c => (
+              <div key={c.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 card-hover">
+                <div className="flex justify-between items-start">
+                  <div className="flex-1">
+                    <h4 className="text-xs font-black text-slate-900">{c.title}</h4>
+                    <p className="text-[10px] text-slate-500">{c.subject} • {c.teacher} • {c.duration}</p>
+                    <div className="flex items-center gap-2 mt-1">
+                      <span className="text-[9px] bg-amber-100 text-amber-700 font-bold px-1.5 py-0.5 rounded-full">⭐ {c.rating}</span>
+                      <span className="text-[9px] text-slate-400">{c.buyers} students</span>
+                    </div>
+                  </div>
+                  <div className="text-right ml-3">
+                    <p className="text-lg font-black text-indigo-700">₹{c.price}</p>
+                    <button onClick={() => addToast(`"${c.title}" — Purchase successful! 🎉`, 'success')} className="mt-1 bg-indigo-600 text-white text-[9px] font-bold px-3 py-1.5 rounded-xl hover:bg-indigo-500 transition-all">Buy Now</button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-slate-900 px-4 py-2.5 text-center shrink-0 border-t border-slate-800">
+            <button onClick={() => navigateTo('/discover')} className="text-indigo-400 text-[10px] font-bold hover:underline">← Discover Screen वर जा</button>
+          </div>
+
+          {bookModal && (
+            <Modal onClose={() => setBookModal(null)}>
+              <div className="bg-gradient-to-r from-indigo-900 to-slate-900 p-5 text-white">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <h3 className="font-black text-sm">{bookModal.name}</h3>
+                    <p className="text-[10px] text-indigo-300">{bookModal.subject} • {bookModal.charges}</p>
+                  </div>
+                  <button onClick={() => setBookModal(null)} className="text-slate-400 hover:text-white">✕</button>
+                </div>
+              </div>
+              <div className="p-4 space-y-3">
+                <p className="text-xs text-slate-600 leading-relaxed">{bookModal.bio}</p>
+                <div className="bg-slate-50 rounded-xl p-3 space-y-2 text-xs">
+                  <p><span className="font-bold text-slate-600">Qualification:</span> {bookModal.qualification}</p>
+                  <p><span className="font-bold text-slate-600">Experience:</span> {bookModal.exp}</p>
+                  <p><span className="font-bold text-slate-600">Location:</span> {bookModal.city}</p>
+                  <p><span className="font-bold text-slate-600">Charges:</span> {bookModal.charges}</p>
+                </div>
+                <button
+                  onClick={() => { setBookModal(null); addToast(`Trial class booked with ${bookModal.name}! 📞`, 'success'); }}
+                  className="w-full bg-indigo-600 text-white font-black py-3 rounded-xl text-xs hover:bg-indigo-500 transition-all"
+                >✅ Confirm Trial Class</button>
+              </div>
+            </Modal>
+          )}
+        </div>
+      );
+    }
+
+    // =====================================================
+    // ADMISSION CHATBOT (Floating)
+    // =====================================================
+    function AdmissionChatbot() {
+      const [open, setOpen] = useState(false);
+      const [chats, setChats] = useState([
+        { sender:'bot', text:'नमस्कार! मी Vedo चा Digital Assistant आहे. 🎓\n\nखालील विषयांबद्दल माहिती विचारू शकता:' },
+      ]);
+
+      const options = [
+        { key:'timing',   label:'⏰ Class Timing',    answer:'आपले वर्ग रोज दुपारी ३:३० ते सायंकाळी ७:०० पर्यंत चालतात. Saturday ला २:०० ते ५:०० PM.' },
+        { key:'fees',     label:'💰 Fee Structure',   answer:'Class 10: ₹१,८०० | Class 11: ₹२,५०० | Class 12: ₹३,५०० प्रतिमहिना. Annual package वर 10% discount!' },
+        { key:'faculty',  label:'👨‍🏫 Faculty',        answer:'आमच्याकडे IIT, NIT, IISc qualified शिक्षक आहेत. Average experience: 10+ वर्षे. Rating: ⭐ 4.8' },
+        { key:'enroll',   label:'📝 Enrollment',      answer:'Online किंवा offline enrollment available आहे. STU-001 ID वर login करून "Join Request" पाठवा!' },
+        { key:'digital',  label:'📱 Digital Features',answer:'Live classes, recorded lectures, AI doubt solver, PDF notes, attendance tracking — सर्व एका app मध्ये!' },
+      ];
+
+      const query = (opt) => {
+        setChats(prev => [
+          ...prev,
+          { sender:'user', text: opt.label },
+          { sender:'bot',  text: opt.answer },
+        ]);
+      };
+
+      return (
+        <div className="fixed bottom-5 right-5 z-[60] text-xs">
+          {open ? (
+            <div className="w-72 bg-white rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden animate-slide-in" style={{height:'380px'}}>
+              <div className="bg-slate-900 text-white p-3 flex justify-between items-center shrink-0">
+                <div>
+                  <p className="font-black text-xs">Vedo Bot 🤖</p>
+                  <p className="text-[9px] text-slate-400">Virtual Education Desk Operator • Always online</p>
+                </div>
+                <button onClick={() => setOpen(false)} className="text-slate-400 hover:text-white">✕</button>
+              </div>
+              <div className="flex-1 p-3 bg-slate-50 space-y-2 overflow-y-auto">
+                {chats.map((c,i) => (
+                  <div key={i} className={`flex ${c.sender==='bot' ? 'justify-start' : 'justify-end'}`}>
+                    <p className={`p-2.5 rounded-xl max-w-[85%] text-[10px] leading-relaxed whitespace-pre-wrap ${c.sender==='bot' ? 'bg-white border border-slate-100 text-slate-800 shadow-sm' : 'bg-indigo-600 text-white'}`}>{c.text}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="p-2 border-t border-slate-100 bg-white shrink-0">
+                <p className="text-[9px] text-slate-400 font-bold mb-1.5">Quick Options:</p>
+                <div className="flex flex-wrap gap-1">
+                  {options.map(o => (
+                    <button key={o.key} onClick={() => query(o)} className="bg-indigo-50 text-indigo-700 text-[8px] font-bold px-2 py-1 rounded-lg hover:bg-indigo-100 transition-all">{o.label}</button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <button
+              onClick={() => setOpen(true)}
+              className="bg-indigo-600 hover:bg-indigo-500 text-white w-12 h-12 rounded-full shadow-2xl text-xl flex items-center justify-center transition-all animate-bounce2"
+            >💬</button>
+          )}
+        </div>
+      );
+    }
+
+    // =====================================================
+    // MOUNT APP
+    // =====================================================
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
